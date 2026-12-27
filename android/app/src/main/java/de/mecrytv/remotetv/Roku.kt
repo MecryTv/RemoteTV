@@ -98,6 +98,12 @@ fun magicPacket(mac: String): ByteArray? {
 /** Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden. */
 private const val TIMEOUT_MS = 5000
 
+/**
+ * Verbindungsversuche in ms, zusammen [TIMEOUT_MS]. Setzt das WLAN kurz aus, wartet das System sonst 1 bis 3 s bis zum
+ * nächsten Versuch. Gesendet wird erst nach dem Verbinden, kein Befehl kommt also doppelt an.
+ */
+private val CONNECT_TRIES = listOf(300, 300, 400, 500, 500, 1000, 2000)
+
 /** Ein falscher Fernseher im WLAN soll die App weder mit riesigen noch mit endlos tröpfelnden Antworten lahmlegen. */
 private fun InputStream.readAtMost(limit: Int): ByteArray {
     val end = System.nanoTime() + 10_000_000_000
@@ -114,18 +120,31 @@ private fun InputStream.readAtMost(limit: Int): ByteArray {
 /** Blockierende Zugriffe auf den Fernseher, immer aus Dispatchers.IO aufrufen. */
 class Roku(private val port: Int = 8060) {
 
-    private fun request(ip: String, path: String, post: Boolean, limit: Int = 64_000): ByteArray {
-        val c = URL("http://$ip:$port/$path").openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = TIMEOUT_MS
+    private fun connect(ip: String, path: String, post: Boolean): HttpURLConnection {
+        for (timeout in CONNECT_TRIES) {
+            val c = URL("http://$ip:$port/$path").openConnection() as HttpURLConnection
+            c.connectTimeout = timeout
             c.readTimeout = TIMEOUT_MS
             c.instanceFollowRedirects = false
             if (post) {
                 c.requestMethod = "POST"
                 c.doOutput = true
                 c.setFixedLengthStreamingMode(0)
-                c.outputStream.close()
             }
+            try {
+                c.connect()
+                return c
+            } catch (_: SocketTimeoutException) {
+                c.disconnect()
+            }
+        }
+        throw SocketTimeoutException("Fernseher antwortet nicht")
+    }
+
+    private fun request(ip: String, path: String, post: Boolean, limit: Int = 64_000): ByteArray {
+        val c = connect(ip, path, post)
+        try {
+            if (post) c.outputStream.close()
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
             return c.inputStream.use { it.readAtMost(limit) }
         } finally {

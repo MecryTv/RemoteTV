@@ -142,7 +142,7 @@ class ScreensTest {
         assertEquals(listOf("Up"), log)
     }
 
-    @Test fun `Lautstaerke wiederholt frueher und schneller, kurzes Tippen bleibt ein Schritt`() {
+    @Test fun `Lautstaerke wiederholt nur so schnell, wie der Fernseher mitkommt`() {
         show(remote)
         log.clear()
         val key = rule.onNodeWithContentDescription("Lauter")
@@ -154,9 +154,8 @@ class ScreensTest {
             rule.mainClock.advanceTimeBy(500)
             return log.size
         }
-        assertEquals(1, hold(150))
-        assertTrue("nach 250 ms: $log", hold(250) == 2)
-        assertTrue("nach 1 s: $log", hold(1000) in 8..10)
+        assertEquals(1, hold(400))
+        assertTrue("nach 1 s: $log", hold(1100) in 3..4)
     }
 
     @Test fun `Tasten senden beim Beruehren, Ein-Aus und Apps erst beim Loslassen`() {

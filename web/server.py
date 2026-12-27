@@ -26,6 +26,9 @@ KNOWN = HERE / "known.json"
 TV_PORT = 8060
 # Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden.
 TIMEOUT = 5
+# Verbindungsversuche in Sekunden, zusammen TIMEOUT. Setzt das WLAN kurz aus, wartet das System sonst 1 bis 3 s bis zum
+# nächsten Versuch. Gesendet wird erst nach dem Verbinden, kein Befehl kommt also doppelt an.
+CONNECT_TRIES = (0.3, 0.3, 0.4, 0.5, 0.5, 1, 2)
 # So lange darf eine Antwort insgesamt dauern. TIMEOUT gilt nur für jeden einzelnen Lesevorgang.
 DEADLINE = 10
 FILES = {
@@ -57,18 +60,17 @@ def is_local_host(header):
 
 def tv_request(ip, path, data=None, limit=64_000):
     """Fragt den Fernseher. Folgt keinen Umleitungen: Ein falscher Fernseher könnte damit auf Dienste dieses Geräts zeigen."""
-    conn = http.client.HTTPConnection(ip, TV_PORT, timeout=TIMEOUT)
+    conn = connect(ip)
     timer = None
     try:
-        conn.connect()
         timer = threading.Timer(DEADLINE, hang_up, (conn.sock,))
         timer.daemon = True
         timer.start()
         conn.request("GET" if data is None else "POST", f"/{path}", data)
-        r = conn.getresponse()
-        if not 200 <= r.status < 300:
-            raise urllib.error.HTTPError(path, r.status, r.reason, r.headers, None)
-        body = r.read(limit + 1)
+        with conn.getresponse() as r:
+            if not 200 <= r.status < 300:
+                raise urllib.error.HTTPError(path, r.status, r.reason, r.headers, None)
+            body = r.read(limit + 1)
         if len(body) > limit or timer.finished.is_set():
             raise OSError("Antwort ist zu groß oder zu langsam")
         return body, r.headers.get_content_type()
@@ -78,6 +80,18 @@ def tv_request(ip, path, data=None, limit=64_000):
         if timer:
             timer.cancel()
         conn.close()
+
+
+def connect(ip):
+    for seconds in CONNECT_TRIES:
+        conn = http.client.HTTPConnection(ip, TV_PORT, timeout=seconds)
+        try:
+            conn.connect()
+            conn.sock.settimeout(TIMEOUT)
+            return conn
+        except TimeoutError:
+            conn.close()
+    raise TimeoutError("Fernseher antwortet nicht")
 
 
 def hang_up(sock):

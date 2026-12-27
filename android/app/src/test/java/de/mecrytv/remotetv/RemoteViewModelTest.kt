@@ -120,14 +120,15 @@ class RemoteViewModelTest {
         watch.cancel()
     }
 
-    @Test fun `beim Halten wartet hoechstens ein Lautstaerkeschritt, Pfeile stauen nichts an`() {
+    @Test fun `jeder Klick auf die Lautstaerke ist ein ganzer Schritt, Halten staut nichts an`() {
         val vm = RemoteViewModel(app)
         waitFor("verbunden") { vm.state.app == "Netflix" }
         repeat(5) { vm.press(Key.VolumeUp, isRepeat = true) }
-        waitFor("lauter") { posts.size >= 2 }
-        repeat(5) { vm.press(Key.Ok) }
-        waitFor("alles gesendet") { posts.size == 7 }
-        assertEquals(2, posts.count { it == "/keypress/VolumeUp" })
+        repeat(3) { vm.press(Key.VolumeDown) }
+        vm.press(Key.Ok)
+        waitFor("alles gesendet") { posts.contains("/keypress/Select") }
+        assertEquals(1, posts.count { it == "/keypress/VolumeUp" })
+        assertEquals(6, posts.count { it == "/keypress/VolumeDown" })
     }
 
     @Test fun `ausschalten und wieder einschalten`() {

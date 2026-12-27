@@ -214,6 +214,21 @@ class HelperTest(unittest.TestCase):
         self.assertIn("02:00:00:00:00:1d", server.known_tvs())
         self.assertLess(server.KNOWN.stat().st_size, 5000)
 
+    def test_connecting_is_retried_quickly_but_sent_once(self):
+        real, tries = http.client.HTTPConnection.connect, []
+
+        def flaky(conn):
+            tries.append(conn.timeout)
+            if len(tries) < 3:
+                raise TimeoutError
+            real(conn)
+        with mock.patch.object(http.client.HTTPConnection, "connect", flaky):
+            server.tv_request("127.0.0.1", "keypress/Home", b"")
+        self.assertEqual((len(tries), posts), (3, ["/keypress/Home"]))
+        with mock.patch.object(http.client.HTTPConnection, "connect", side_effect=TimeoutError):
+            self.assertRaises(TimeoutError, server.tv_request, "127.0.0.1", "query/device-info")
+        self.assertEqual(sum(server.CONNECT_TRIES), server.TIMEOUT)
+
     def test_non_http_answer_is_oserror(self):
         with socket.create_server(("127.0.0.1", 0)) as s:
             def answer():

@@ -251,9 +251,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun press(key: Key, isRepeat: Boolean) {
-        // Beim Gedrückthalten nichts anstauen, sonst läuft der Fernseher nach dem Loslassen weiter. Bei der Lautstärke wartet höchstens ein Schritt.
-        val isVolume = key == Key.VolumeUp || key == Key.VolumeDown
-        if (isRepeat && pending > (if (isVolume) 1 else 0)) return
+        // Beim Gedrückthalten nichts anstauen, sonst läuft der Fernseher nach dem Loslassen weiter.
+        if (isRepeat && pending > 0) return
         val now = SystemClock.elapsedRealtime()
         if (key == Key.Play) {
             val next = when (state.play) { "play" -> "pause"; "pause" -> "play"; else -> state.play }
@@ -265,6 +264,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         }
         if (key == Key.Power) powerFixedUntil = now + 5000
         if (key == Key.Power && (!state.isOn || state.isLost)) replaceJob { powerOn() } else enqueue("keypress/${key.ecp}")
+        // Ein Tastendruck ist am Fernseher nur ein halber Lautstärkeschritt.
+        if ((key == Key.VolumeUp || key == Key.VolumeDown) && !isRepeat) enqueue("keypress/${key.ecp}")
         if (key == Key.Power && !state.isLost) state = state.copy(isOn = !state.isOn)
     }
 
