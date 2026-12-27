@@ -301,6 +301,8 @@ private fun VolumeBar(isEnabled: Boolean, actions: Actions) = Row(
     @Composable
     fun Part(key: Key, modifier: Modifier, canRepeat: Boolean, content: @Composable (Color) -> Unit) = Tappable(
         key.label, { actions.press(key) }, modifier.fillMaxHeight(), isEnabled, if (canRepeat) ({ actions.press(key, isRepeat = true) }) else null, isInstant = true,
+        // Lautstärke hält man eher, als dass man tippt: früher und schneller wiederholen.
+        repeatAfter = 200, repeatEvery = 100,
     ) { isPressed ->
         Row(
             Modifier.fillMaxSize().background(if (isPressed) Color.Black.copy(alpha = .3f) else Color.Transparent),

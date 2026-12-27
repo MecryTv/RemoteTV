@@ -460,6 +460,8 @@ const INPUTS=[["tvinput.hdmi1","PlayStation 4","HDMI 1"],["tvinput.hdmi2","HDMI 
 const ECP={"Ein/Aus":"Power",Hoch:"Up",Runter:"Down",Links:"Left",Rechts:"Right",OK:"Select","Zurück":"Back",Startseite:"Home",Optionen:"Info",
   Lauter:"VolumeUp",Leiser:"VolumeDown",Stumm:"VolumeMute","Zurückspulen":"Rev","Wiedergabe/Pause":"Play",Vorspulen:"Fwd","Löschen":"Backspace"};
 const REPEAT=["Hoch","Runter","Links","Rechts","Lauter","Leiser","Löschen"];
+/* Lautstärke hält man eher, als dass man tippt: früher und schneller wiederholen. */
+const VOLUME=["Lauter","Leiser"];
 const $=id=>document.getElementById(id),phone=$("phone"),txt=$("txt"),ip=$("ip"),setup=$("setup"),remote=$("remote"),splash=$("splash");
 const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
 let tv=null,on=true,app=null,lost=false,busy=false,openEl=null,opener=null,run=0,queue=[],sending=false,fixedUntil=0,misses=0,play="",playUntil=0,onUntil=0;
@@ -597,8 +599,8 @@ async function powerOn(){
 }
 function press(b,again){
   const k=b.dataset.k;
-  /* Beim Gedrückthalten nichts anstauen, sonst läuft der Fernseher nach dem Loslassen weiter. */
-  if(again&&(sending||queue.length))return;
+  /* Beim Gedrückthalten nichts anstauen, sonst läuft der Fernseher nach dem Loslassen weiter. Bei der Lautstärke wartet höchstens ein Schritt. */
+  if(again&&(VOLUME.includes(k)?queue.length:sending||queue.length))return;
   hit(b);
   if(k=="Wiedergabe/Pause"){
     say(play=="play"?"Pause":play=="pause"?"Weiter":"Play");
@@ -640,7 +642,9 @@ document.addEventListener("pointerdown",e=>{
   const b=e.target.closest("[data-k]");fired=null;release();
   if(!b||b.disabled||e.button||b.id=="pw")return;
   fired=b;press(b);
-  if(REPEAT.includes(b.dataset.k))holdStart=setTimeout(()=>{holdTimer=setInterval(()=>press(b,true),130)},420);
+  if(!REPEAT.includes(b.dataset.k))return;
+  const [after,every]=VOLUME.includes(b.dataset.k)?[200,100]:[550,130];
+  holdStart=setTimeout(()=>{press(b,true);holdTimer=setInterval(()=>press(b,true),every)},after);
 });
 ["pointerup","pointercancel","blur"].forEach(t=>addEventListener(t,release));
 document.addEventListener("contextmenu",e=>{if(e.target.closest("button"))e.preventDefault()});

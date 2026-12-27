@@ -131,15 +131,32 @@ class ScreensTest {
 
     @Test fun `Gedrueckthalten wiederholt`() {
         show(remote)
-        val node = rule.onNodeWithContentDescription("Lauter")
+        val node = rule.onNodeWithContentDescription("Hoch")
         node.performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(1000)
         node.performTouchInput { up() }
         rule.mainClock.advanceTimeBy(500)
-        assertTrue("$log", log.size in 4..7 && log.first() == "VolumeUp" && log.drop(1).all { it == "repeat VolumeUp" })
+        assertTrue("$log", log.size in 4..7 && log.first() == "Up" && log.drop(1).all { it == "repeat Up" })
         log.clear()
-        click("Lauter")
-        assertEquals(listOf("VolumeUp"), log)
+        click("Hoch")
+        assertEquals(listOf("Up"), log)
+    }
+
+    @Test fun `Lautstaerke wiederholt frueher und schneller, kurzes Tippen bleibt ein Schritt`() {
+        show(remote)
+        log.clear()
+        val key = rule.onNodeWithContentDescription("Lauter")
+        fun hold(ms: Long): Int {
+            log.clear()
+            key.performTouchInput { down(center) }
+            rule.mainClock.advanceTimeBy(ms)
+            key.performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(500)
+            return log.size
+        }
+        assertEquals(1, hold(150))
+        assertTrue("nach 250 ms: $log", hold(250) == 2)
+        assertTrue("nach 1 s: $log", hold(1000) in 8..10)
     }
 
     @Test fun `Tasten senden beim Beruehren, Ein-Aus und Apps erst beim Loslassen`() {

@@ -155,6 +155,8 @@ fun Tappable(
     isEnabled: Boolean = true,
     onRepeat: (() -> Unit)? = null,
     isInstant: Boolean = onRepeat != null,
+    repeatAfter: Long = 420,
+    repeatEvery: Long = 130,
     content: @Composable (Boolean) -> Unit,
 ) {
     val view = LocalView.current
@@ -169,10 +171,10 @@ fun Tappable(
     if (onRepeat != null) {
         LaunchedEffect(isPressed) {
             if (!isPressed) return@LaunchedEffect
-            delay(420)
+            delay(repeatAfter)
             while (true) {
                 currentRepeat?.invoke()
-                delay(130)
+                delay(repeatEvery)
             }
         }
     }
