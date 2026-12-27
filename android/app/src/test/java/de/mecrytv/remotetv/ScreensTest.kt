@@ -1,0 +1,186 @@
+package de.mecrytv.remotetv
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val log = mutableListOf<String>()
+    private val actions = object : Actions {
+        override fun endSplash() { log += "endSplash" }
+        override fun search() { log += "search" }
+        override fun open(sheet: Sheet?) { log += "open $sheet" }
+        override fun connect(tv: Tv) { log += "connect ${tv.ip}" }
+        override fun connectAddress(input: String) { log += "address $input" }
+        override fun recheck() { log += "recheck" }
+        override fun reconnect() { log += "reconnect" }
+        override fun press(key: Key, isRepeat: Boolean) { log += if (isRepeat) "repeat ${key.ecp}" else key.ecp }
+        override fun launch(app: TvApp) { log += "launch ${app.id}" }
+        override fun type(text: String) { log += "type $text" }
+    }
+    private val tv = Tv("192.168.0.82", "Sharp Roku TV", "50FJ2E", "50", "")
+    private val remote = UiState(splash = false, screen = Screen.Remote, tv = tv, app = "YouTube", play = "play", sent = "Verbunden")
+    private var state by mutableStateOf(remote)
+
+    private fun show(s: UiState) {
+        state = s
+        rule.mainClock.autoAdvance = false
+        rule.setContent { App(state, actions) }
+        rule.mainClock.advanceTimeBy(1000)
+    }
+
+    private fun shot(name: String) {
+        val file = File("build/shots/$name.png").apply { parentFile!!.mkdirs() }
+        // captureToImage wartet auf die angehaltene Testuhr, deshalb direkt zeichnen (ohne Schlagschatten).
+        rule.runOnUiThread {
+            val view = rule.activity.window.decorView
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun click(label: String) {
+        rule.onNodeWithContentDescription(label).performClick()
+        rule.mainClock.advanceTimeBy(300)
+    }
+
+    @Test fun `Bilder aller Ansichten`() {
+        show(remote)
+        shot("fernbedienung")
+        val states = mapOf(
+            "suche" to UiState(splash = false),
+            "gefunden" to UiState(splash = false, screen = Screen.Found, found = listOf(tv)),
+            "leer" to UiState(splash = false, screen = Screen.Empty),
+            "gesperrt" to UiState(splash = false, screen = Screen.Blocked, tv = tv),
+            "verloren" to remote.copy(isLost = true),
+            "pausiert" to remote.copy(play = "pause", sent = "Zurückspulen"),
+            "aus" to remote.copy(isOn = false),
+            "eingaenge" to remote.copy(sheet = Sheet.Inputs, app = "HDMI 2"),
+            "text" to remote.copy(sheet = Sheet.Text),
+            "geraet" to remote.copy(sheet = Sheet.Device),
+            "adresse" to UiState(splash = false, sheet = Sheet.Address, addressError = "Bitte eine Adresse eingeben."),
+        )
+        for ((name, s) in states) {
+            state = s
+            rule.mainClock.advanceTimeBy(1000)
+            shot(name)
+        }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun `kleines Handy`() { show(remote); shot("klein") }
+
+    @Test @Config(qualifiers = "w430dp-h932dp-xhdpi") fun `grosses Handy`() { show(remote); shot("gross") }
+
+    @Test fun `grosse Systemschrift`() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        show(remote)
+        shot("grosse-schrift")
+    }
+
+    @Test fun `Startanimation laeuft durch`() {
+        state = UiState()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { App(state, actions) }
+        for (t in listOf(240, 530, 940)) {
+            rule.mainClock.advanceTimeBy(t - (rule.mainClock.currentTime))
+            shot("start-$t")
+        }
+        assertTrue(log.isEmpty())
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals(listOf("endSplash"), log)
+    }
+
+    @Test fun `jede Taste sendet genau ihren Befehl`() {
+        show(remote)
+        val keys = Key.entries - Key.Delete
+        keys.forEach { click(it.label) }
+        assertEquals(keys.map { it.ecp }, log)
+        log.clear()
+        APPS.forEach { click("${it.name} starten") }
+        click("Eingänge")
+        click("Text eingeben")
+        assertEquals(APPS.map { "launch ${it.id}" } + listOf("open Inputs", "open Text"), log)
+    }
+
+    @Test fun `Gedrueckthalten wiederholt`() {
+        show(remote)
+        val node = rule.onNodeWithContentDescription("Lauter")
+        node.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        node.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(500)
+        assertTrue("$log", log.size in 4..7 && log.first() == "VolumeUp" && log.drop(1).all { it == "repeat VolumeUp" })
+        log.clear()
+        click("Lauter")
+        assertEquals(listOf("VolumeUp"), log)
+    }
+
+    @Test fun `Tasten senden beim Beruehren, Ein-Aus und Apps erst beim Loslassen`() {
+        show(remote)
+        for ((label, down, up) in listOf(
+            Triple("OK", listOf("Select"), listOf("Select")), Triple("Hoch", listOf("Up"), listOf("Up")),
+            Triple("Ein/Aus", listOf(), listOf("Power")), Triple("Netflix starten", listOf(), listOf("launch 12")),
+        )) {
+            log.clear()
+            val node = rule.onNodeWithContentDescription(label)
+            node.performTouchInput { down(center) }
+            assertEquals(label, down, log)
+            rule.mainClock.advanceTimeBy(100)
+            node.performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(200)
+            assertEquals(label, up, log)
+        }
+        // Die Vorlesefunktion löst ohne Berührung aus.
+        log.clear()
+        rule.onNodeWithContentDescription("OK").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("Select"), log)
+    }
+
+    @Test fun `ohne Verbindung sind Tasten gesperrt`() {
+        show(remote.copy(isLost = true))
+        listOf("OK", "Lauter", "Netflix starten").forEach(::click)
+        assertTrue("$log", log.isEmpty())
+        click("Neu verbinden")
+        assertEquals(listOf("reconnect"), log)
+    }
+
+    @Test fun `Eingaenge Text und Adresse`() {
+        show(remote.copy(sheet = Sheet.Inputs))
+        INPUTS.forEach { click("${it.name} wählen") }
+        assertEquals(INPUTS.map { "launch ${it.id}" }, log)
+        log.clear()
+        state = remote.copy(sheet = Sheet.Text)
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNode(hasSetTextAction()).performTextInput("Tatort")
+        rule.mainClock.advanceTimeBy(100)
+        click("Senden")
+        assertEquals(listOf("type Tatort"), log)
+    }
+}

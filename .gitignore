@@ -1,0 +1,9 @@
+# Aufgabenverwaltung und Werkzeuge, nur lokal
+.works/
+.claude/
+__pycache__/
+# APKs gehören ins Release
+*.apk
+# Entwürfe enthalten Logos der Streamingdienste
+design/*
+!design/logo/

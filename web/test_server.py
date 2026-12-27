@@ -1,0 +1,159 @@
+"""Prüft den Helfer mit einem nachgestellten Fernseher.  Aufruf: python -m unittest test_server"""
+import http.client
+import json
+import socket
+import threading
+import time
+import unittest
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+import server
+
+posts, mode = [], {"ecp": "enabled"}
+
+
+class FakeTv(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = {
+            "/query/device-info": f"<vendor-name>SHARP</vendor-name><power-mode>PowerOn</power-mode><ecp-setting-mode>{mode['ecp']}</ecp-setting-mode>",
+            "/query/media-player": '<player state="pause" error="false"></player>',
+            "/query/active-app": '<active-app><app id="12" type="appl">Netflix &amp; Co</app></active-app>',
+        }.get(self.path, "").encode()
+        self.send_response(200 if body else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        posts.append(self.path)
+        self.send_response(200 if mode["ecp"] == "enabled" else 403)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class HelperTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tv = ThreadingHTTPServer(("127.0.0.1", 0), FakeTv)
+        cls.web = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        for s in (cls.tv, cls.web):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        server.TV_PORT = cls.tv.server_port
+        cls.is_home_ip = staticmethod(server.is_home_ip)
+        server.is_home_ip = lambda t: t == "127.0.0.1" or cls.is_home_ip(t)
+
+    @classmethod
+    def tearDownClass(cls):
+        server.is_home_ip = cls.is_home_ip
+        for s in (cls.tv, cls.web):
+            s.shutdown()
+            s.server_close()
+
+    def setUp(self):
+        posts.clear()
+        mode["ecp"] = "enabled"
+
+    def ask(self, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.web.server_port, timeout=10)
+        try:
+            c.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None, headers if headers is not None else {"X-Remote-TV": "1"})
+            r = c.getresponse()
+            return r.status, r.read()
+        finally:
+            c.close()
+
+    def test_status(self):
+        code, body = self.ask("/api/tv?ip=127.0.0.1")
+        data = json.loads(body)
+        self.assertEqual((code, data["name"], data["app"]["name"], data["play"]), (200, "Sharp Roku TV", "Netflix & Co", "pause"))
+        mode["ecp"] = "limited"
+        self.assertFalse(json.loads(self.ask("/api/tv?ip=127.0.0.1")[1])["controllable"])
+
+    def test_send(self):
+        for command in ("keypress/Home", "launch/tvinput.hdmi1", "keypress/Lit_%C3%BC", "keypress/Lit_'"):
+            self.assertEqual(self.ask("/api/send", {"ip": "127.0.0.1", "command": command})[0], 200, command)
+        self.assertEqual(posts, ["/keypress/Home", "/launch/tvinput.hdmi1", "/keypress/Lit_%C3%BC", "/keypress/Lit_'"])
+        mode["ecp"] = "limited"
+        self.assertEqual(self.ask("/api/send", {"ip": "127.0.0.1", "command": "keypress/Home"})[0], 403)
+
+    def test_rejects_bad_input(self):
+        for body in ({"ip": "8.8.8.8", "command": "keypress/Home"}, {"ip": "127.0.0.1", "command": "install/1"},
+                     {"ip": "127.0.0.1", "command": "keypress/../launch/1"}, {"ip": "127.0.0.1", "command": "keypress/Home\n"},
+                     {"ip": "127.0.0.1", "command": 5}, {"ip": "127.0.0.1"}, [], {"ip": None, "command": "keypress/Home"}):
+            self.assertEqual(self.ask("/api/send", body)[0], 400, body)
+        self.assertEqual(self.ask("/api/icon?ip=127.0.0.1&id=../x")[0], 400)
+        self.assertEqual(self.ask("/api/tv")[0], 400)
+        self.assertEqual(self.ask("/api/wake", {"mac": "zz"})[0], 400)
+        self.assertEqual(posts, [])
+
+    def test_rejects_other_sites(self):
+        body = {"ip": "127.0.0.1", "command": "keypress/Home"}
+        self.assertEqual(self.ask("/api/send", body, {})[0], 403)
+        self.assertEqual(self.ask("/api/send", body, {"X-Remote-TV": "1", "Host": "evil.example.com"})[0], 403)
+        self.assertEqual(self.ask("/api/tv?ip=127.0.0.1", headers={"Host": "evil.example.com"})[0], 403)
+        self.assertEqual(posts, [])
+
+    def test_files(self):
+        for path in server.FILES:
+            code, body = self.ask(path)
+            self.assertTrue(code == 200 and body, path)
+        for path in ("/server.py", "/../server.py", "/%2e%2e/server.py"):
+            self.assertEqual(self.ask(path)[0], 404, path)
+
+    def test_retries_only_timeouts(self):
+        xml = (b"<vendor-name>SHARP</vendor-name>", "text/xml")
+        for error in (TimeoutError(), urllib.error.URLError(TimeoutError())):
+            with mock.patch.object(server, "tv_request", side_effect=[error, xml]):
+                self.assertEqual(server.tv_info("192.168.0.82")["name"], "Sharp Roku TV")
+        with mock.patch.object(server, "tv_request", side_effect=urllib.error.URLError(ConnectionRefusedError())) as request:
+            self.assertRaises(OSError, server.tv_info, "192.168.0.82")
+            self.assertEqual(request.call_count, 1)
+
+    def test_broken_device_does_not_stop_search(self):
+        answers = [(b"HTTP/1.1 200 OK roku", ("192.168.0.5", 1900)), (b"HTTP/1.1 200 OK roku", ("192.168.0.6", 1900)), (b"HTTP/1.1 200 OK roku", ("192.168.0.82", 1900))]
+
+        def receive(*args):
+            if answers:
+                return answers.pop()
+            raise BlockingIOError
+
+        def request(ip, path):
+            if ip == "192.168.0.6":
+                raise OSError
+            return (b"\xff" if ip == "192.168.0.5" else b"<vendor-name>SHARP</vendor-name>"), "text/xml"
+
+        with mock.patch.object(server.socket, "socket") as sock, mock.patch.object(server, "tv_request", request):
+            sock.return_value.recvfrom.side_effect = receive
+            self.assertEqual([t["ip"] for t in server.discover()], ["192.168.0.82"])
+
+    def test_search_ends_soon_after_first_answer(self):
+        answers = [(b"HTTP/1.1 200 OK roku", ("192.168.0.82", 1900))]
+        with mock.patch.object(server.socket, "socket") as sock, mock.patch.object(server, "tv_info", lambda ip: ip):
+            sock.return_value.recvfrom.side_effect = lambda *a: answers.pop() if answers else (_ for _ in ()).throw(BlockingIOError())
+            start = time.monotonic()
+            self.assertEqual(server.discover(), ["192.168.0.82"])
+            self.assertLess(time.monotonic() - start, 1)
+
+    def test_non_http_answer_is_oserror(self):
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            def answer():
+                c, _ = s.accept()
+                with c:
+                    c.recv(1000)
+                    c.sendall(b"kein HTTP\r\n\r\n")
+            threading.Thread(target=answer, daemon=True).start()
+            with mock.patch.object(server, "TV_PORT", s.getsockname()[1]):
+                self.assertRaises(OSError, server.tv_request, "127.0.0.1", "query/device-info")
+
+    def test_home_ip(self):
+        self.assertTrue(all(map(self.is_home_ip, ("192.168.0.82", "10.1.1.1", "172.31.0.1"))))
+        self.assertFalse(any(map(self.is_home_ip, ("8.8.8.8", "172.32.0.1", "127.0.0.1", "169.254.1.1", "x", ""))))
+
+
+if __name__ == "__main__":
+    unittest.main()

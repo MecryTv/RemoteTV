@@ -1,0 +1,141 @@
+package de.mecrytv.remotetv
+
+import android.app.Application
+import android.content.Context
+import android.os.Looper
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** Spielt einen Fernseher auf 127.0.0.1:8060 und prüft die Verbindungslogik. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RemoteViewModelTest {
+    private val posts = CopyOnWriteArrayList<String>()
+    @Volatile private var mode = "enabled"
+    @Volatile private var play = "play"
+    private var server: HttpServer? = null
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+
+    private fun startTv() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 8060), 0).apply {
+            createContext("/") { x ->
+                val path = x.requestURI.rawPath
+                val isAllowed = x.requestMethod == "GET" || mode == "enabled"
+                if (x.requestMethod == "POST" && isAllowed) posts += path
+                val body = when (path) {
+                    "/query/device-info" -> "<vendor-name>SHARP</vendor-name><power-mode>PowerOn</power-mode><ecp-setting-mode>$mode</ecp-setting-mode>"
+                    "/query/active-app" -> "<active-app><app id=\"12\" type=\"appl\">Netflix</app></active-app>"
+                    "/query/media-player" -> "<player state=\"$play\" error=\"false\"></player>"
+                    else -> ""
+                }.toByteArray()
+                x.sendResponseHeaders(if (isAllowed) 200 else 403, if (body.isEmpty()) -1 else body.size.toLong())
+                if (body.isNotEmpty()) x.responseBody.write(body)
+                x.close()
+            }
+            start()
+        }
+    }
+
+    private fun stopTv() { server?.stop(0); server = null }
+
+    @Before fun setUp() {
+        app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("ip", "127.0.0.1").putString("name", "Sharp Roku TV").commit()
+        startTv()
+    }
+
+    @After fun tearDown() = stopTv()
+
+    private fun waitFor(what: String, check: () -> Boolean) {
+        val end = System.nanoTime() + 12_000_000_000
+        while (!check()) {
+            assertTrue("Zeit abgelaufen: $what", System.nanoTime() < end)
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20))
+        }
+    }
+
+    @Test fun `verbindet sich beim Start mit dem letzten Fernseher und sendet Text in Reihenfolge`() {
+        val vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        assertEquals(Screen.Remote, vm.state.screen)
+        vm.type("Tatort 1")
+        vm.press(Key.Ok)
+        waitFor("gesendet") { posts.size == 9 }
+        assertEquals("Tatort%201".let { listOf("T", "a", "t", "o", "r", "t", "%20", "1") }.map { "/keypress/Lit_$it" } + "/keypress/Select", posts.toList())
+    }
+
+    @Test fun `gesperrte Steuerung zeigt die Anleitung, danach geht es weiter`() {
+        mode = "limited"
+        val vm = RemoteViewModel(app)
+        waitFor("gesperrt") { vm.state.screen == Screen.Blocked }
+        vm.recheck()
+        waitFor("geprüft") { !vm.state.isBusy }
+        assertEquals(Screen.Blocked, vm.state.screen)
+        mode = "enabled"
+        vm.recheck()
+        waitFor("frei") { vm.state.screen == Screen.Remote }
+    }
+
+    @Test fun `Abbruch wird erkannt und Neu verbinden hilft`() {
+        val vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        stopTv()
+        vm.press(Key.Home)
+        waitFor("verloren") { vm.state.isLost }
+        startTv()
+        vm.reconnect()
+        waitFor("wieder da") { !vm.state.isLost }
+        vm.press(Key.Home)
+        waitFor("Taste") { posts.contains("/keypress/Home") }
+    }
+
+    @Test fun `Wiedergabe wird live angezeigt`() {
+        val vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.play == "play" }
+        val watch = CoroutineScope(Dispatchers.Main).launch { vm.watch() }
+        play = "pause"
+        waitFor("am Fernseher angehalten") { vm.state.play == "pause" }
+        vm.press(Key.Play)
+        assertEquals("play" to "Weiter", vm.state.play to vm.state.sent)
+        play = "play"
+        waitFor("Anzeige zurück") { vm.state.sent == CONNECTED }
+        waitFor("Taste") { posts.contains("/keypress/Play") }
+        assertEquals("play", vm.state.play)
+        play = "close"
+        waitFor("beendet") { vm.state.play == "close" }
+        watch.cancel()
+    }
+
+    @Test fun `ausschalten und wieder einschalten`() {
+        val vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        vm.press(Key.Power)
+        assertEquals(false, vm.state.isOn)
+        waitFor("aus") { posts.contains("/keypress/Power") }
+        vm.press(Key.Power)
+        waitFor("an") { posts.contains("/keypress/PowerOn") && !vm.state.isBusy }
+        assertTrue(vm.state.isOn && !vm.state.isLost)
+    }
+
+    @Test fun `falsche Adresse wird am Feld gemeldet`() {
+        val vm = RemoteViewModel(app)
+        for (bad in listOf("", "8.8.8.8", "abc")) {
+            vm.connectAddress(bad)
+            assertTrue(bad, vm.state.addressError.isNotEmpty())
+        }
+    }
+}
