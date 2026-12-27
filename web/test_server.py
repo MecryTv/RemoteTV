@@ -9,7 +9,6 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -115,10 +114,10 @@ class HelperTest(unittest.TestCase):
 
     def test_retries_only_timeouts(self):
         xml = (b"<vendor-name>SHARP</vendor-name>", "text/xml")
-        for error in (TimeoutError(), urllib.error.URLError(TimeoutError())):
+        for error in (TimeoutError(),):
             with mock.patch.object(server, "tv_request", side_effect=[error, xml]):
                 self.assertEqual(server.tv_info("192.168.0.82")["name"], "Sharp Roku TV")
-        with mock.patch.object(server, "tv_request", side_effect=urllib.error.URLError(ConnectionRefusedError())) as request:
+        with mock.patch.object(server, "tv_request", side_effect=ConnectionRefusedError()) as request:
             self.assertRaises(OSError, server.tv_info, "192.168.0.82")
             self.assertEqual(request.call_count, 1)
 
@@ -158,6 +157,62 @@ class HelperTest(unittest.TestCase):
         self.assertEqual([(t["ip"], t["name"], t["on"], t["asleep"]) for t in tvs], [("192.168.0.83", "Sharp Roku TV", False, True)])
         server.KNOWN.write_text("kaputt", "utf-8")
         self.assertEqual(server.known_tvs(), {})
+
+    def test_hostile_tv_is_contained(self):
+        """Ein falscher Fernseher im WLAN darf weder umleiten noch den Helfer blockieren oder ihm Skripte unterschieben."""
+        inner = []
+        svg = b"<svg/>"
+
+        class Hostile(FakeTv):
+            def do_GET(self):
+                inner.append(self.path)
+                if self.path == "/query/slow":
+                    self.send_response(200)
+                    self.end_headers()
+                    for _ in range(40):
+                        self.wfile.write(b"x")
+                        time.sleep(0.1)
+                    return
+                redirect = self.path in ("/query/icon/redirect", "/keypress/Home")
+                body = svg if "icon" in self.path else b"<vendor-name " * 200_000
+                self.send_response(302 if redirect else 200)
+                self.send_header("Location", "/intern")
+                self.send_header("Content-Type", "image/svg+xml")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_POST = do_GET
+
+        tv = server.Server(("127.0.0.1", 0), Hostile)
+        threading.Thread(target=tv.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(server, "TV_PORT", tv.server_port), mock.patch.object(server, "DEADLINE", 0.5):
+                self.assertEqual(self.ask("/api/icon?ip=127.0.0.1&id=redirect")[0], 502)
+                self.assertEqual(self.ask("/api/send", {"ip": "127.0.0.1", "command": "keypress/Home"})[0], 502)
+                self.assertNotIn("/intern", inner)
+                self.assertEqual(self.ask("/api/icon?ip=127.0.0.1&id=svg")[0], 400)
+                start = time.monotonic()
+                self.assertEqual(self.ask("/api/tv?ip=127.0.0.1")[0], 504)
+                self.assertRaises(OSError, server.tv_request, "127.0.0.1", "query/slow")
+                self.assertLess(time.monotonic() - start, 3)
+        finally:
+            tv.shutdown()
+            tv.server_close()
+        start = time.monotonic()
+        server.tag("<vendor-name " * 5000, "vendor-name")
+        self.assertLess(time.monotonic() - start, 0.5)
+
+    def test_known_tvs_are_limited_and_valid(self):
+        def seen(mac):
+            with mock.patch.object(server, "tv_request", return_value=(f"<vendor-name>{'x' * 999}</vendor-name><wifi-mac>{mac}</wifi-mac>".encode(), "text/xml")):
+                return server.tv_info("192.168.0.82")
+        self.assertEqual(seen("zz")["mac"], "")
+        for n in range(30):
+            seen(f"02:00:00:00:00:{n:02x}")
+        self.assertEqual(len(server.known_tvs()), 20)
+        self.assertIn("02:00:00:00:00:1d", server.known_tvs())
+        self.assertLess(server.KNOWN.stat().st_size, 5000)
 
     def test_non_http_answer_is_oserror(self):
         with socket.create_server(("127.0.0.1", 0)) as s:

@@ -1,6 +1,8 @@
 package de.mecrytv.remotetv
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
@@ -49,7 +51,7 @@ fun isInSameNet(ip: String): Boolean {
 }
 
 private fun tag(xml: String, name: String) =
-    Regex("<$name(?: [^>]*)?>([^<]*)</$name>").find(xml)?.groupValues?.get(1).orEmpty()
+    Regex("<$name(?: [^<>]*)?>([^<]*)</$name>").find(xml)?.groupValues?.get(1).orEmpty()
         .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 
 fun parseInfo(ip: String, xml: String) = TvInfo(
@@ -69,13 +71,13 @@ fun parseInfo(ip: String, xml: String) = TvInfo(
 
 /** Name der laufenden App, null auf der Startseite. */
 fun parseActiveApp(xml: String): String? {
-    val m = Regex("<app id=\"([^\"]+)\"[^>]*>([^<]*)</app>").find(xml) ?: return null
+    val m = Regex("<app id=\"([^\"]+)\"[^<>]*>([^<]*)</app>").find(xml) ?: return null
     val id = m.groupValues[1]
     return (APPS + INPUTS).find { it.id == id }?.name ?: tag(xml, "app").ifBlank { null }
 }
 
 /** Wiedergabe laut Fernseher, etwa „play“, „pause“ oder „close“. */
-fun parsePlayer(xml: String) = Regex("<player [^>]*state=\"([a-z]+)\"").find(xml)?.groupValues?.get(1).orEmpty()
+fun parsePlayer(xml: String) = Regex("<player [^<>]*state=\"([a-z]+)\"").find(xml)?.groupValues?.get(1).orEmpty()
 
 /** Roku erwartet Text Zeichen für Zeichen. */
 fun textCommands(text: String): List<String> = buildList {
@@ -96,10 +98,23 @@ fun magicPacket(mac: String): ByteArray? {
 /** Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden. */
 private const val TIMEOUT_MS = 5000
 
+/** Ein falscher Fernseher im WLAN soll die App weder mit riesigen noch mit endlos tröpfelnden Antworten lahmlegen. */
+private fun InputStream.readAtMost(limit: Int): ByteArray {
+    val end = System.nanoTime() + 10_000_000_000
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) return out.toByteArray()
+        out.write(buffer, 0, n)
+        if (out.size() > limit || System.nanoTime() > end) throw IOException("Antwort ist zu groß oder zu langsam")
+    }
+}
+
 /** Blockierende Zugriffe auf den Fernseher, immer aus Dispatchers.IO aufrufen. */
 class Roku(private val port: Int = 8060) {
 
-    private fun request(ip: String, path: String, post: Boolean): ByteArray {
+    private fun request(ip: String, path: String, post: Boolean, limit: Int = 64_000): ByteArray {
         val c = URL("http://$ip:$port/$path").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = TIMEOUT_MS
@@ -112,7 +127,7 @@ class Roku(private val port: Int = 8060) {
                 c.outputStream.close()
             }
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            return c.inputStream.use { it.readBytes() }
+            return c.inputStream.use { it.readAtMost(limit) }
         } finally {
             c.disconnect()
         }
@@ -129,7 +144,7 @@ class Roku(private val port: Int = 8060) {
 
     fun activeApp(ip: String) = parseActiveApp(request(ip, "query/active-app", false).decodeToString())
     fun player(ip: String) = parsePlayer(request(ip, "query/media-player", false).decodeToString())
-    fun icon(ip: String, id: String) = request(ip, "query/icon/$id", false)
+    fun icon(ip: String, id: String) = request(ip, "query/icon/$id", false, limit = 2_000_000)
     fun send(ip: String, command: String) { request(ip, command, true) }
 
     /** Fragt per SSDP ins WLAN, welche Roku-Geräte da sind. */

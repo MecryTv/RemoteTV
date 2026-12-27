@@ -2,6 +2,7 @@ package de.mecrytv.remotetv
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -329,6 +330,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             .putString("size", tv.size).putString("mac", tv.mac).apply()
     }
 
+    /** Kleine Dateien können riesige Bilder enthalten, deshalb zuerst nur die Maße lesen. */
+    private fun decodeIcon(bytes: ByteArray): Bitmap? {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        return if (size.outWidth > 2048 || size.outHeight > 2048) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+
     /** App-Bilder kommen vom Fernseher und bleiben im Cache. */
     private fun loadIcons(tv: Tv) {
         for (app in APPS + INPUTS) {
@@ -337,7 +345,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
                 val file = File(getApplication<Application>().cacheDir, "icon-${app.id}")
                 val image = io {
                     val bytes = if (file.exists()) file.readBytes() else roku.icon(tv.ip, app.id)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { if (!file.exists()) file.writeBytes(bytes) }
+                    decodeIcon(bytes)?.also { if (!file.exists()) file.writeBytes(bytes) }
                 }
                 if (image != null) state = state.copy(icons = state.icons + (app.id to image.asImageBitmap()))
             }

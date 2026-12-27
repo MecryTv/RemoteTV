@@ -12,9 +12,9 @@ import json
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +26,8 @@ KNOWN = HERE / "known.json"
 TV_PORT = 8060
 # Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden.
 TIMEOUT = 5
+# So lange darf eine Antwort insgesamt dauern. TIMEOUT gilt nur für jeden einzelnen Lesevorgang.
+DEADLINE = 10
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -35,8 +37,8 @@ FILES = {
 }
 COMMAND = re.compile(r"keypress/(?:[A-Za-z]+|Lit_(?:[A-Za-z0-9_.~*!'()-]|%[0-9A-F]{2}){1,12})|launch/[A-Za-z0-9.]+")
 HOME_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-# Ohne Proxy: Der Fernseher steht immer im eigenen Netz.
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+MAC = re.compile(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}")
+MAX_KNOWN = 20
 
 
 def is_home_ip(text):
@@ -53,17 +55,41 @@ def is_local_host(header):
     return host in ("localhost", "127.0.0.1") or is_home_ip(host) or re.fullmatch(r"[a-z0-9-]+(\.(local|lan|home|fritz\.box))?", host) is not None
 
 
-def tv_request(ip, path, data=None):
+def tv_request(ip, path, data=None, limit=64_000):
+    """Fragt den Fernseher. Folgt keinen Umleitungen: Ein falscher Fernseher könnte damit auf Dienste dieses Geräts zeigen."""
+    conn = http.client.HTTPConnection(ip, TV_PORT, timeout=TIMEOUT)
+    timer = None
     try:
-        with opener.open(urllib.request.Request(f"http://{ip}:{TV_PORT}/{path}", data=data), timeout=TIMEOUT) as r:
-            return r.read(2_000_000), r.headers.get_content_type()
+        conn.connect()
+        timer = threading.Timer(DEADLINE, hang_up, (conn.sock,))
+        timer.daemon = True
+        timer.start()
+        conn.request("GET" if data is None else "POST", f"/{path}", data)
+        r = conn.getresponse()
+        if not 200 <= r.status < 300:
+            raise urllib.error.HTTPError(path, r.status, r.reason, r.headers, None)
+        body = r.read(limit + 1)
+        if len(body) > limit or timer.finished.is_set():
+            raise OSError("Antwort ist zu groß oder zu langsam")
+        return body, r.headers.get_content_type()
     except http.client.HTTPException as e:
         raise OSError("Antwort ist kein gültiges HTTP") from e
+    finally:
+        if timer:
+            timer.cancel()
+        conn.close()
+
+
+def hang_up(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # Schon geschlossen.
 
 
 def tag(xml, name):
-    m = re.search(rf"<{name}(?: [^>]*)?>([^<]*)</{name}>", xml)
-    return unescape(m[1]) if m else ""
+    m = re.search(rf"<{name}(?: [^<>]*)?>([^<]*)</{name}>", xml)
+    return unescape(m[1])[:64] if m else ""
 
 
 def known_tvs():
@@ -79,7 +105,7 @@ def remember(info):
     tv = {k: info[k] for k in ("ip", "name", "model", "size", "mac")}
     if info["mac"] and known.get(info["mac"]) != tv:
         try:
-            KNOWN.write_text(json.dumps({**known, info["mac"]: tv}), "utf-8")
+            KNOWN.write_text(json.dumps(dict([*known.items(), (info["mac"], tv)][-MAX_KNOWN:])), "utf-8")
         except OSError as e:
             print("Fernseher lässt sich nicht merken:", e, flush=True)
 
@@ -87,18 +113,15 @@ def remember(info):
 def tv_info(ip):
     try:
         xml = tv_request(ip, "query/device-info")[0].decode()
-    except OSError as e:
-        # Beim Verbindungsaufbau steckt die Zeitüberschreitung in einem URLError.
-        if not isinstance(getattr(e, "reason", e), TimeoutError):
-            raise
+    except TimeoutError:
         xml = tv_request(ip, "query/device-info")[0].decode()
-    vendor = tag(xml, "vendor-name")
+    vendor, mac = tag(xml, "vendor-name"), tag(xml, "wifi-mac")
     info = {
         "ip": ip,
         "name": f"{vendor.capitalize() if len(vendor) > 3 else vendor} Roku TV".strip(),
         "model": tag(xml, "model-name"),
         "size": tag(xml, "screen-size"),
-        "mac": tag(xml, "wifi-mac"),
+        "mac": mac if MAC.fullmatch(mac) else "",
         "on": tag(xml, "power-mode") == "PowerOn",
         "controllable": tag(xml, "ecp-setting-mode") not in ("limited", "disabled"),
     }
@@ -111,10 +134,10 @@ def tv_status(ip):
         info, app, player = pool.submit(tv_info, ip), pool.submit(tv_request, ip, "query/active-app"), pool.submit(tv_request, ip, "query/media-player")
         info = info.result()
         if info["controllable"]:
-            m = re.search(r'<app id="([^"]+)"[^>]*>([^<]*)</app>', app.result()[0].decode())
+            m = re.search(r'<app id="([^"]+)"[^<>]*>([^<]*)</app>', app.result()[0].decode())
             info["app"] = {"id": m[1], "name": unescape(m[2])} if m else None
             try:
-                m = re.search(r'<player [^>]*state="([a-z]+)"', player.result()[0].decode())
+                m = re.search(r'<player [^<>]*state="([a-z]+)"', player.result()[0].decode())
             except OSError:
                 m = None  # Ältere Geräte kennen die Abfrage nicht.
             info["play"] = m[1] if m else ""
@@ -123,8 +146,9 @@ def tv_status(ip):
 
 @functools.lru_cache(maxsize=64)
 def tv_icon(ip, app):
-    body, kind = tv_request(ip, f"query/icon/{app}")
-    if not kind.startswith("image/"):
+    body, kind = tv_request(ip, f"query/icon/{app}", limit=2_000_000)
+    # Kein SVG, darin könnte ein Skript stecken.
+    if kind not in ("image/png", "image/jpeg", "image/webp", "image/gif"):
         raise ValueError("Bild")
     return body, kind
 

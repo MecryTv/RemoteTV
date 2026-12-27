@@ -68,4 +68,28 @@ class RokuTest {
             server.stop(0)
         }
     }
+
+    @Test fun `riesige Antworten und Umleitungen werden abgelehnt`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = mutableListOf<String>()
+        server.createContext("/") { x ->
+            calls += x.requestURI.path
+            val isRedirect = x.requestURI.path.endsWith("umleitung")
+            if (isRedirect) x.responseHeaders.add("Location", "/intern")
+            x.sendResponseHeaders(if (isRedirect) 302 else 200, if (isRedirect) -1 else 0)
+            // Die App legt mittendrin auf.
+            if (!isRedirect) runCatching { repeat(400) { x.responseBody.write(ByteArray(8192)) } }
+            runCatching { x.close() }
+        }
+        server.start()
+        try {
+            val roku = Roku(server.address.port)
+            assertThrows(IOException::class.java) { roku.info("127.0.0.1") }
+            assertThrows(IOException::class.java) { roku.icon("127.0.0.1", "12") }
+            assertThrows(IOException::class.java) { roku.icon("127.0.0.1", "umleitung") }
+            assertFalse("/intern" in calls)
+        } finally {
+            server.stop(0)
+        }
+    }
 }
