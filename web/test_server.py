@@ -1,5 +1,7 @@
 """Prüft den Helfer mit einem nachgestellten Fernseher.  Aufruf: python -m unittest test_server"""
+import contextlib
 import http.client
+import io
 import json
 import socket
 import threading
@@ -40,7 +42,7 @@ class HelperTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tv = ThreadingHTTPServer(("127.0.0.1", 0), FakeTv)
-        cls.web = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.web = server.Server(("127.0.0.1", 0), server.Handler)
         for s in (cls.tv, cls.web):
             threading.Thread(target=s.serve_forever, daemon=True).start()
         server.TV_PORT = cls.tv.server_port
@@ -149,6 +151,15 @@ class HelperTest(unittest.TestCase):
             threading.Thread(target=answer, daemon=True).start()
             with mock.patch.object(server, "TV_PORT", s.getsockname()[1]):
                 self.assertRaises(OSError, server.tv_request, "127.0.0.1", "query/device-info")
+
+    def test_only_real_errors_are_printed(self):
+        for error, is_printed in ((ConnectionResetError(), False), (BrokenPipeError(), False), (RuntimeError("kaputt"), True)):
+            with contextlib.redirect_stderr(io.StringIO()) as out:
+                try:
+                    raise error
+                except Exception:
+                    self.web.handle_error(None, ("192.168.0.5", 1))
+            self.assertEqual(bool(out.getvalue()), is_printed, error)
 
     def test_home_ip(self):
         self.assertTrue(all(map(self.is_home_ip, ("192.168.0.82", "10.1.1.1", "172.31.0.1"))))
