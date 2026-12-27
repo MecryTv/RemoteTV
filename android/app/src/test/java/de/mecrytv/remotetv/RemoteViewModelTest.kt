@@ -131,6 +131,24 @@ class RemoteViewModelTest {
         assertTrue(vm.state.isOn && !vm.state.isLost)
     }
 
+    @Test fun `ausgeschalteter Fernseher bleibt bekannt und eine App weckt ihn`() {
+        app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("mac", "02:00:00:00:00:01").commit()
+        stopTv()
+        val vm = RemoteViewModel(app)
+        waitFor("aus") { !vm.state.isOn && !vm.state.isBusy }
+        assertEquals(false, vm.state.isLost)
+        vm.search()
+        waitFor("gelistet") { vm.state.screen == Screen.Found }
+        assertEquals(vm.state.found.last(), vm.state.asleep)
+        vm.connect(vm.state.found.last())
+        waitFor("Fernbedienung") { vm.state.screen == Screen.Remote }
+        startTv()
+        vm.launch(APPS[1])
+        waitFor("gestartet") { posts.contains("/launch/12") }
+        assertEquals("/keypress/PowerOn", posts.first())
+        assertTrue(vm.state.isOn && !vm.state.isLost)
+    }
+
     @Test fun `falsche Adresse wird am Feld gemeldet`() {
         val vm = RemoteViewModel(app)
         for (bad in listOf("", "8.8.8.8", "abc")) {

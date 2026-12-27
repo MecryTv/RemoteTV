@@ -32,6 +32,8 @@ data class UiState(
     val screen: Screen = Screen.Search,
     val sheet: Sheet? = null,
     val found: List<Tv> = emptyList(),
+    /** Der zuletzt benutzte Fernseher, wenn er ausgeschaltet ist und deshalb auf keine Suche antwortet. */
+    val asleep: Tv? = null,
     val tv: Tv? = null,
     val link: Link = Link.Idle,
     val isOn: Boolean = true,
@@ -88,14 +90,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
                 nudge.trySend(Unit)
             }
         }
-        val last = prefs.getString("ip", null)
-        if (last == null) search() else {
-            val tv = Tv(last, pref("name"), pref("model"), pref("size"), pref("mac"))
+        val tv = lastTv()
+        if (tv == null) search() else {
             state = state.copy(screen = Screen.Remote, tv = tv)
             loadIcons(tv)
             reconnect()
         }
     }
+
+    private fun lastTv() = prefs.getString("ip", null)?.let { Tv(it, pref("name"), pref("model"), pref("size"), pref("mac")) }
+
+    /** Ohne MAC-Adresse lässt sich der Fernseher nicht wecken. */
+    private suspend fun isAsleep(tv: Tv) = tv.mac.isNotEmpty() && io { isInSameNet(tv.ip) } == true
 
     private fun pref(key: String) = prefs.getString(key, "").orEmpty()
 
@@ -119,11 +125,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
 
     override fun search() = replaceJob {
         state = state.copy(screen = Screen.Search, sheet = null, link = Link.Idle, isLost = false, isBusy = false)
-        val found = io { roku.discover() }.orEmpty().map { it.tv }
-        state = state.copy(screen = if (found.isEmpty()) Screen.Empty else Screen.Found, found = found)
+        val awake = io { roku.discover() }.orEmpty().map { it.tv }
+        val asleep = lastTv()?.takeIf { last -> awake.none { it.mac == last.mac } && isAsleep(last) }
+        val found = awake + listOfNotNull(asleep)
+        state = state.copy(screen = if (found.isEmpty()) Screen.Empty else Screen.Found, found = found, asleep = asleep)
     }
 
     override fun connect(tv: Tv) = replaceJob {
+        if (tv == state.asleep) {
+            state = state.copy(screen = Screen.Remote, tv = tv, isOn = false, isLost = false, app = null, play = "")
+            loadIcons(tv)
+            return@replaceJob
+        }
         state = state.copy(screen = Screen.Found, tv = tv, link = Link.Connecting)
         val info = io { roku.info(tv.ip) }
         if (info == null) state = state.copy(screen = Screen.Empty, link = Link.Idle) else enter(info)
@@ -181,10 +194,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         val tv = state.tv ?: return@replaceJob
         state = state.copy(isBusy = true)
         // Der Router vergibt manchmal eine neue Adresse, dann hilft die Suche nach demselben Gerät.
-        val info = io { roku.info(tv.ip) }
+        // Aus antwortet er gar nicht, deshalb nicht erst die lange Zeitüberschreitung abwarten.
+        val first = viewModelScope.async { io { roku.info(tv.ip) } }
+        val info = withTimeoutOrNull(800) { first.await() }
             ?: io { roku.discover() }.orEmpty().find { it.tv.mac.isNotEmpty() && it.tv.mac == tv.mac }
+        val isAsleep = info == null && isAsleep(tv)
         state = state.copy(isBusy = false)
-        if (info == null) state = state.copy(isLost = true) else apply(info)
+        when {
+            info != null -> apply(info)
+            isAsleep -> state = state.copy(isOn = false, isLost = false, app = null, play = "")
+            else -> state = state.copy(isLost = true)
+        }
     }
 
     private suspend fun running(tv: Tv) = coroutineScope {
@@ -242,12 +262,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             state = state.withSent(key.label)
         }
         if (key == Key.Power) powerFixedUntil = now + 5000
-        if (key == Key.Power && (!state.isOn || state.isLost)) powerOn() else enqueue("keypress/${key.ecp}")
+        if (key == Key.Power && (!state.isOn || state.isLost)) replaceJob { powerOn() } else enqueue("keypress/${key.ecp}")
         if (key == Key.Power && !state.isLost) state = state.copy(isOn = !state.isOn)
     }
 
-    private fun powerOn() = replaceJob {
-        val tv = state.tv ?: return@replaceJob
+    private suspend fun powerOn() {
+        val tv = state.tv ?: return
         state = state.copy(isBusy = true)
         var isUp = false
         for (attempt in 1..8) {
@@ -261,6 +281,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun launch(app: TvApp) {
+        if (!state.isOn) return replaceJob {
+            state = state.copy(sheet = null)
+            powerOn()
+            if (!state.isLost) launch(app)
+        }
         val now = SystemClock.elapsedRealtime()
         appFixedUntil = now + 6000
         playFixedUntil = now + 3000
@@ -286,7 +311,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         if (io { roku.send(tv.ip, command) } != null) return
         // Abgelehnt oder nicht erreichbar? Die Geräteinfo verrät, was von beidem.
         val info = io { roku.info(tv.ip) }
-        if (info == null) state = state.copy(isLost = true) else apply(info)
+        if (info != null) apply(info) else if (state.isOn) state = state.copy(isLost = true)
     }
 
     /** Zeigt [text] kurz an, danach steht dort wieder „Verbunden“. */

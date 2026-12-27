@@ -376,13 +376,13 @@ private fun FoundScreen(state: UiState, actions: Actions) = SetupFrame({
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         state.found.forEach { tv ->
             val link = if (tv.ip == state.tv?.ip) state.link else Link.Idle
-            Tappable("${tv.name} verbinden", { actions.connect(tv) }, isEnabled = state.link == Link.Idle) { TvCard(tv, link) }
+            Tappable("${tv.name} verbinden", { actions.connect(tv) }, isEnabled = state.link == Link.Idle) { TvCard(tv, link, isAsleep = tv == state.asleep) }
         }
     }
 }
 
 @Composable
-private fun TvCard(tv: Tv, link: Link, status: String? = null) {
+private fun TvCard(tv: Tv, link: Link, status: String? = null, isAsleep: Boolean = false) {
     val shape = RoundedCornerShape(22.dp)
     Row(
         Modifier.fillMaxWidth().background(KeyBrush, shape)
@@ -394,7 +394,7 @@ private fun TvCard(tv: Tv, link: Link, status: String? = null) {
             Label(tv.name, size = 17, weight = 700)
             Label(
                 when (link) {
-                    Link.Idle -> listOf(tv.model, tv.size.takeIf(String::isNotBlank)?.plus(" Zoll").orEmpty()).filter(String::isNotBlank).joinToString(" · ")
+                    Link.Idle -> if (isAsleep) "Ausgeschaltet" else listOf(tv.model, tv.size.takeIf(String::isNotBlank)?.plus(" Zoll").orEmpty()).filter(String::isNotBlank).joinToString(" · ")
                     Link.Connecting -> "Verbinde …"
                     Link.Connected -> "Verbunden"
                 },

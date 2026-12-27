@@ -5,6 +5,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
@@ -38,6 +39,13 @@ fun isPrivateIp(s: String): Boolean {
     val p = s.split(".").map { part -> part.takeIf { it.length in 1..3 && it.all { c -> c in '0'..'9' } }?.toInt() ?: return false }
     if (p.size != 4 || p.any { it > 255 }) return false
     return p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31
+}
+
+/** Ist das Handy im selben Netz wie [ip]? Nur dann heißt „keine Antwort“, dass der Fernseher aus ist. */
+fun isInSameNet(ip: String): Boolean {
+    val net = ip.substringBeforeLast('.') + "."
+    return NetworkInterface.getNetworkInterfaces().asSequence().flatMap { it.inetAddresses.asSequence() }
+        .any { it.hostAddress.orEmpty().startsWith(net) }
 }
 
 private fun tag(xml: String, name: String) =
