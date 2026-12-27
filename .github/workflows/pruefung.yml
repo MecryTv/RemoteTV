@@ -39,7 +39,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: pipx run semgrep scan --config p/default --config p/kotlin --config p/python --metrics=off --error
+      # exported_activity: Die Startseite muss offen sein, sonst lässt sich die App nicht antippen.
+      - run: >-
+          pipx run semgrep scan --config p/default --config p/kotlin --config p/python --metrics=off --error
+          --exclude-rule java.android.security.exported_activity.exported_activity
 
   bibliotheken:
     if: github.event_name != 'pull_request'
@@ -54,3 +57,6 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with: { build-root-directory: android }
+        env:
+          # Nur was in der APK landet. Die Bauwerkzeuge von Google bringen viele weitere Bibliotheken mit.
+          DEPENDENCY_GRAPH_INCLUDE_CONFIGURATIONS: releaseRuntimeClasspath
