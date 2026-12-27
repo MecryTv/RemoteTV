@@ -3,7 +3,9 @@ import contextlib
 import http.client
 import io
 import json
+import pathlib
 import socket
+import tempfile
 import threading
 import time
 import unittest
@@ -46,18 +48,22 @@ class HelperTest(unittest.TestCase):
         for s in (cls.tv, cls.web):
             threading.Thread(target=s.serve_forever, daemon=True).start()
         server.TV_PORT = cls.tv.server_port
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.known, server.KNOWN = server.KNOWN, pathlib.Path(cls.dir.name) / "known.json"
         cls.is_home_ip = staticmethod(server.is_home_ip)
         server.is_home_ip = lambda t: t == "127.0.0.1" or cls.is_home_ip(t)
 
     @classmethod
     def tearDownClass(cls):
-        server.is_home_ip = cls.is_home_ip
+        server.is_home_ip, server.KNOWN = cls.is_home_ip, cls.known
+        cls.dir.cleanup()
         for s in (cls.tv, cls.web):
             s.shutdown()
             s.server_close()
 
     def setUp(self):
         posts.clear()
+        server.KNOWN.unlink(missing_ok=True)
         mode["ecp"] = "enabled"
 
     def ask(self, path, body=None, headers=None):
@@ -135,11 +141,23 @@ class HelperTest(unittest.TestCase):
 
     def test_search_ends_soon_after_first_answer(self):
         answers = [(b"HTTP/1.1 200 OK roku", ("192.168.0.82", 1900))]
-        with mock.patch.object(server.socket, "socket") as sock, mock.patch.object(server, "tv_info", lambda ip: ip):
+        with mock.patch.object(server.socket, "socket") as sock, mock.patch.object(server, "tv_info", lambda ip: {"mac": "", "ip": ip}):
             sock.return_value.recvfrom.side_effect = lambda *a: answers.pop() if answers else (_ for _ in ()).throw(BlockingIOError())
             start = time.monotonic()
-            self.assertEqual(server.discover(), ["192.168.0.82"])
+            self.assertEqual([t["ip"] for t in server.discover()], ["192.168.0.82"])
             self.assertLess(time.monotonic() - start, 1)
+
+    def test_switched_off_tv_is_still_listed(self):
+        xml = b"<vendor-name>SHARP</vendor-name><wifi-mac>02:00:00:00:00:01</wifi-mac><power-mode>PowerOn</power-mode>"
+        with mock.patch.object(server, "tv_request", return_value=(xml, "text/xml")):
+            server.tv_info("192.168.0.82")
+            server.tv_info("192.168.0.83")  # neue Adresse vom Router
+        with mock.patch.object(server.socket, "socket") as sock:
+            sock.return_value.recvfrom.side_effect = BlockingIOError
+            tvs = server.discover()
+        self.assertEqual([(t["ip"], t["name"], t["on"], t["asleep"]) for t in tvs], [("192.168.0.83", "Sharp Roku TV", False, True)])
+        server.KNOWN.write_text("kaputt", "utf-8")
+        self.assertEqual(server.known_tvs(), {})
 
     def test_non_http_answer_is_oserror(self):
         with socket.create_server(("127.0.0.1", 0)) as s:

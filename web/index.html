@@ -520,7 +520,7 @@ function list(tvs,link){
   $("devs").replaceChildren(...tvs.map(t=>{
     const b=$("devtpl").content.firstElementChild.cloneNode(true),mine=link&&tv&&t.ip==tv.ip;
     b.setAttribute("aria-label",t.name+" verbinden");b.querySelector("b").textContent=t.name;b.querySelector(".ip").textContent=t.ip;
-    b.querySelector(".sub").textContent=mine?(link=="ok"?"Verbunden":"Verbinde …"):sub(t);
+    b.querySelector(".sub").textContent=mine?(link=="ok"?"Verbunden":"Verbinde …"):t.asleep?"Ausgeschaltet":sub(t);
     if(mine)b.dataset.st=link;b.disabled=!!link;b.onclick=()=>connect(t,tvs);return b;
   }));
 }
@@ -531,8 +531,10 @@ async function search(){
   const tvs=await discover();if(me!=run)return;
   if(tvs.length)list(tvs);view(tvs.length?"gefunden":"leer");
 }
+/* Ausgeschaltet ist der Fernseher nicht erreichbar, Ein/Aus weckt ihn. */
+function asleep(t){tv=pick(t);save();on=lost=false;app=null;play="";picturesOf="";view("fern")}
 async function connect(t,tvs){
-  const me=++run;tv=pick(t);list(tvs||[t],"verbinde");view("gefunden");
+  const me=++run;if(t.asleep)return asleep(t);tv=pick(t);list(tvs||[t],"verbinde");view("gefunden");
   const s=await status(t.ip);if(me!=run)return;
   if(!s)return view("leer");
   enter(s,me,tvs);
@@ -555,10 +557,10 @@ function refresh(s){
 async function reconnect(){
   const me=++run;busy=true;show();
   /* Der Router vergibt manchmal eine neue Adresse, dann hilft die Suche nach demselben Gerät. */
-  let s=await status(tv.ip);
-  if(!s){const again=(await discover()).find(t=>t.mac&&t.mac==tv.mac);s=again&&await status(again.ip)}
+  const first=status(tv.ip);let s=await Promise.race([first,wait(800)]),again;
+  if(!s){again=(await discover()).find(t=>t.mac&&t.mac==tv.mac);s=await(!again?first:again.asleep?null:status(again.ip))}
   if(me!=run)return;busy=false;
-  if(s)refresh(s);else{lost=true;show()}
+  if(s)refresh(s);else if(again&&again.asleep)asleep(again);else{lost=true;show()}
 }
 async function recheck(){
   const me=++run;busy=true;show();const s=await status(tv.ip);if(me!=run)return;busy=false;show();
@@ -605,7 +607,8 @@ function press(b,again){
   if(k=="Ein/Aus"){if(!on||lost)return powerOn();on=false;onUntil=Date.now()+5000;show()}
   send("keypress/"+ECP[k]);
 }
-function launch(b){
+async function launch(b){
+  if(!on||lost){hit(b);if(openEl)panel(null);await powerOn();if(lost||busy)return}
   app=b.dataset.app;on=true;play="startup";playUntil=onUntil=Date.now()+3000;fixedUntil=Date.now()+6000;hit(b);show();say(b.classList.contains("src")?"Eingang":"App starten");
   if(openEl)panel(null);send("launch/"+b.dataset.id);
 }

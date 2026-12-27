@@ -46,6 +46,7 @@ Beim Start zeigt er die Adresse an, zum Beispiel `http://192.168.0.10:8080`. Die
 | Problem | Abhilfe |
 |---|---|
 | Kein Fernseher gefunden | Gleiches WLAN? Fernseher an? Sonst die Adresse von Hand eingeben, sie steht am Fernseher unter Einstellungen > Netzwerk. |
+| Ausgeschalteter Fernseher wird nicht gefunden | Einmal bei eingeschaltetem Fernseher suchen. Danach merkt ihn sich der Helfer (Web-App) oder das Handy (Android) und kann ihn über Ein/Aus wecken. Das dauert rund 10 Sekunden. |
 | „Der Fernseher lässt die Steuerung noch nicht zu“ | Netzwerkzugriff wie oben beschrieben auf „Aktiviert“ stellen. |
 | Tasten reagieren manchmal erst nach 2 Sekunden | Der Fernseher ist kurz aus dem WLAN verschwunden. Ein Netzwerkkabel am Fernseher hilft. |
 | Seite lädt auf dem iPhone nicht | Läuft der Helfer? Adresse mit `http://` eingeben, nicht `https://`. |

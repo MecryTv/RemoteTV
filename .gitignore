@@ -2,6 +2,8 @@
 .works/
 .claude/
 __pycache__/
+# Merkt sich die Fernseher im eigenen Netz
+web/known.json
 # APKs gehören ins Release
 *.apk
 # Entwürfe enthalten Logos der Streamingdienste

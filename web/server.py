@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
+KNOWN = HERE / "known.json"
 TV_PORT = 8060
 # Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden.
 TIMEOUT = 5
@@ -65,6 +66,24 @@ def tag(xml, name):
     return unescape(m[1]) if m else ""
 
 
+def known_tvs():
+    """Schon einmal gefundene Fernseher nach MAC-Adresse. Ausgeschaltet antworten sie auf keine Suche mehr."""
+    try:
+        return json.loads(KNOWN.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(info):
+    known = known_tvs()
+    tv = {k: info[k] for k in ("ip", "name", "model", "size", "mac")}
+    if info["mac"] and known.get(info["mac"]) != tv:
+        try:
+            KNOWN.write_text(json.dumps({**known, info["mac"]: tv}), "utf-8")
+        except OSError as e:
+            print("Fernseher lässt sich nicht merken:", e, flush=True)
+
+
 def tv_info(ip):
     try:
         xml = tv_request(ip, "query/device-info")[0].decode()
@@ -74,7 +93,7 @@ def tv_info(ip):
             raise
         xml = tv_request(ip, "query/device-info")[0].decode()
     vendor = tag(xml, "vendor-name")
-    return {
+    info = {
         "ip": ip,
         "name": f"{vendor.capitalize() if len(vendor) > 3 else vendor} Roku TV".strip(),
         "model": tag(xml, "model-name"),
@@ -83,6 +102,8 @@ def tv_info(ip):
         "on": tag(xml, "power-mode") == "PowerOn",
         "controllable": tag(xml, "ecp-setting-mode") not in ("limited", "disabled"),
     }
+    remember(info)
+    return info
 
 
 def tv_status(ip):
@@ -153,7 +174,9 @@ def discover():
             return None
 
     with ThreadPoolExecutor(4) as pool:
-        return [i for i in pool.map(info_or_none, sorted(found)) if i]
+        tvs = [i for i in pool.map(info_or_none, sorted(found)) if i]
+    awake = {t["mac"] for t in tvs}
+    return tvs + [{**t, "on": False, "asleep": True} for mac, t in known_tvs().items() if mac not in awake]
 
 
 def wake(mac):
