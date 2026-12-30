@@ -9,7 +9,6 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -84,9 +83,11 @@ class HelperTest(unittest.TestCase):
 
     def test_page_opens_offline(self):
         """Das Handy muss die Seite behalten dürfen, sonst bleibt der Bildschirm ohne Netz schwarz."""
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.web.server_port}/") as r:
-            self.assertEqual(r.headers["Cache-Control"], "max-age=31536000")
-        self.assertIn(b'get("reload")', self.ask("/")[1])
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.web.server_port, timeout=10)) as c:
+            c.request("GET", "/")
+            r = c.getresponse()
+            self.assertEqual(r.getheader("Cache-Control"), "max-age=31536000")
+            self.assertIn(b'get("reload")', r.read())
 
     def test_send(self):
         for command in ("keypress/Home", "launch/tvinput.hdmi1", "keypress/Lit_%C3%BC", "keypress/Lit_'"):
