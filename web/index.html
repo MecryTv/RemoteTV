@@ -18,7 +18,7 @@
 :root{--fg:#E7E2F3;--mu:#A9A4BA;--acc:#A974FF;--vio:#7B2CFF;--pw:#FF5A66;--key:#D9D3E8;--am:#FFB454;
   --st:max(26px,env(safe-area-inset-top));--sb:max(22px,env(safe-area-inset-bottom))}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0;height:100%;-webkit-text-size-adjust:100%}
 body{min-height:100dvh;display:grid;place-items:center;background:#030305;-webkit-font-smoothing:antialiased;
   font-family:Manrope,system-ui,-apple-system,Roboto,"Segoe UI",sans-serif}
 button{font:inherit;color:inherit;border:0;padding:0;margin:0;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;text-align:inherit;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -125,6 +125,11 @@ h1,h2,p,ol,ul{margin:0;padding:0}
 .stat i{width:7px;height:7px;border-radius:50%;background:var(--acc);animation:fl .9s ease-in-out infinite alternate}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .btn{font-size:14.5px}
 .nopi .two{display:none}
+/* Steht fest in der Seite und braucht kein Skript. Startet die App, entfernt sie ihn, sonst erscheint er nach 6 Sekunden. */
+.lf{animation:lf 0s 6s forwards!important}
+@keyframes lf{to{opacity:1;visibility:visible}}
+.lf .card{width:100%;text-align:left;margin-top:clamp(14px,2.6cqh,24px)}
+.lf .btn{text-decoration:none}
 
 .ctl{display:flex;flex-direction:column;gap:clamp(12px,2.3cqh,22px);transition:opacity .3s}
 /* Ring exakt mittig, vier runde Tasten in den Ecken daneben */
@@ -266,6 +271,69 @@ button.dev:active{transform:scale(.98)}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
 @keyframes spOut{to{opacity:0;transform:scale(1.08)}}
 
+/* ---------- Handy waagerecht: Kreuz links, Anzeige, Apps und Wiedergabe in der Mitte, Lautstärke rechts ---------- */
+@media(orientation:landscape) and (max-height:500px){
+  .phone{--st:16px;--sb:max(14px,env(safe-area-inset-bottom));--sx:max(22px,env(safe-area-inset-left) + 12px,env(safe-area-inset-right) + 12px);width:100vw;height:100dvh;border-radius:0;border:0}
+  .view,.full{padding:var(--st) var(--sx) var(--sb)}
+
+  #remote{--pad:clamp(190px,32cqw,270px);--l:clamp(56px,19.5cqh,76px);--m:clamp(46px,17cqh,66px);display:grid;gap:12px clamp(12px,2.1cqw,18px);
+    grid-template:"pad lcd pw" var(--l) "pad apps vol" minmax(0,1fr) "pad media vol" var(--m)/var(--pad) minmax(0,1fr) clamp(58px,8.3cqw,70px)}
+  .head,.ctl{display:contents}
+  .lcd{grid-area:lcd;height:auto;padding-block:clamp(7px,2.6cqh,12px)}
+  .pw{grid-area:pw;place-self:center;width:min(64px,var(--l));height:min(64px,var(--l))}
+  .main{grid-area:pad;height:100%;--d:min(236px,64cqh,var(--pad) - 12px)}
+  .dpad{top:50%;margin-top:calc(var(--d)/-2)}
+  .appwrap{grid-area:apps;min-height:0}
+  .apps{height:100%;grid-auto-rows:minmax(0,1fr)}
+  .app,.srcb{aspect-ratio:auto;min-height:0}
+  .app img{position:absolute;inset:0}
+  .media{grid-area:media}
+  .media .key{height:auto}
+  .vol{grid-area:vol;height:auto;flex-direction:column-reverse}
+  .vol button{flex-direction:column;gap:4px;font-size:13px}
+  .vol [data-k=Lauter]{flex-direction:column-reverse}
+  .vol .m{flex:0 0 clamp(44px,14cqh,56px);border-inline:0;border-block:1px solid rgba(0,0,0,.55);box-shadow:0 -1px 0 rgba(255,255,255,.05),0 1px 0 rgba(255,255,255,.05)}
+
+  /* Keine Verbindung: links, was los ist, rechts, was hilft */
+  .full{display:grid;grid-template:auto auto 1fr auto/1fr 1.15fr;column-gap:36px;overflow:auto}
+  .full .up{display:contents}
+  .full .sig{grid-area:1/1/3/2;place-self:end center;width:min(168px,43cqh)}
+  .full [role=alert]{grid-area:3/1;text-align:center}
+  .full h1{font-size:23px;margin-top:clamp(6px,4cqh,16px)}
+  .full .stat{grid-area:4/1;align-self:start;padding:0}
+  .full .line{grid-area:1/2;margin:clamp(2px,2cqh,8px) auto 0;text-align:center}
+  .full .tip{grid-area:2/2;margin-top:clamp(6px,3cqh,12px);padding:clamp(7px,2.8cqh,11px) 15px;font-size:14px}
+  .full .acts{grid-area:3/2/5/3;align-self:end;margin-top:8px}
+  .full .btn{height:clamp(44px,12.8cqh,50px)}.full .btn.sec{height:clamp(44px,12.3cqh,48px)}
+  .lf{grid-template-rows:auto auto auto 1fr}
+  .lf .sig{grid-area:1/1;width:min(138px,35cqh)}
+  .lf [role=alert]{grid-area:2/1}
+  .lf .line{grid-area:3/1;margin:clamp(10px,4cqh,18px) auto 0;max-width:270px}
+  .lf .card{grid-area:1/2/4/3;align-self:start;margin-top:8px}
+  .lf .acts{grid-area:4/2}
+
+  /* Einrichten: Text links, Knöpfe rechts */
+  #setup>div{flex-direction:row;gap:36px;align-items:center}
+  #setup .top,#setup .mid{flex:1.15;align-self:stretch;overflow:auto;padding:6px 0 0}
+  #setup .mid{justify-content:safe center}
+  #setup .acts{flex:1}
+  .radar{width:min(150px,40cqh);margin-bottom:14px}
+  .radar .disc{width:70px;height:70px}
+
+  /* Panels schmaler. Die mit Eingabefeld hängen oben, unten liegt die Bildschirmtastatur. */
+  .sheet{width:min(640px,100% - 2*var(--sx));margin:0 auto;padding-bottom:18px;max-height:calc(100% - 8px);overflow:auto}
+  .srcs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .src{font-size:15px;white-space:nowrap;gap:12px;padding-right:14px}
+  #text,#addr{top:0;bottom:auto;border-radius:0 0 30px 30px;padding-top:4px;grid-template-columns:minmax(0,1fr) 140px;column-gap:10px;display:grid}
+  #text:not(.on),#addr:not(.on){transform:translateY(-105%)}
+  #text .grab,#addr .grab,#text p,#addr p{display:none}
+  #text .sh,#addr .sh,#iperr{grid-column:1/-1}
+  #text .inp,#addr .inp{margin:0}
+  #iperr{order:1;margin:10px 2px 0}
+
+  .splash svg.mark{width:min(230px,56cqh)}
+}
+
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.radar i{opacity:.35}.radar i:nth-child(2){inset:16%}.radar i:nth-child(3){inset:31%}}
 </style>
 </head>
@@ -384,6 +452,28 @@ button.dev:active{transform:scale(.98)}
       <button class="btn" id="recon">Neu verbinden</button>
       <div class="two"><button class="btn sec" id="wake"><svg><use href="#power"/></svg>Einschalten</button><button class="btn sec" data-search>Anderer Fernseher</button></div>
     </div>
+  </section>
+
+  <!-- Die App startet nicht. „?neu“ holt die Seite am Speicher des Handys vorbei. -->
+  <section class="full lf" id="fail" aria-label="Ladefehler">
+    <div class="up">
+      <svg class="sig" viewBox="0 0 244 190" aria-hidden="true">
+        <path class="arc a3" d="M76 20q46-36 92 0"/><path class="arc a2" d="M92 36q30-23 60 0"/><path class="arc a1" d="M108 52q14-10 28 0"/>
+        <rect class="scr" x="36" y="68" width="172" height="94" rx="5"/><path class="tv" d="M92 178h60M30 62h184v106H30z"/><path class="no" d="M108 101l28 28M136 101l-28 28"/>
+      </svg>
+      <div role="alert"><h1>Die App lädt nicht</h1></div>
+      <div class="line">
+        <div class="hop" data-h="ok"><span class="ic"><svg><use href="#handy"/></svg><span class="e"><svg><use href="#check"/></svg></span></span><b>Handy</b><small>Bereit</small></div>
+        <i class="wire" data-w="cut"></i>
+        <div class="hop" data-h="bad"><span class="ic"><svg><use href="#tv"/></svg><span class="e"><svg><use href="#excl"/></svg></span></span><b>App</b><small>Nicht geladen</small></div>
+      </div>
+      <ul class="card">
+        <li><svg><use href="#handy"/></svg>Handy im WLAN von zu Hause?</li>
+        <li><svg><use href="#pi"/></svg>Hat der Raspi Strom?</li>
+        <li><svg><use href="#lock"/></svg><span>Stimmt die Adresse?<small>Beginnt mit https, endet auf 8443</small></span></li>
+      </ul>
+    </div>
+    <div class="acts"><a class="btn" href="/?neu"><svg><use href="#redo"/></svg>Neu laden</a></div>
   </section>
 
   <!-- Suchen und verbinden -->
@@ -765,6 +855,7 @@ build();tv=load();
 if(tv&&tv.ip){view("fern");pictures();reconnect()}else search();
 renew();
 splash.classList.add("run");splash.getAnimations({subtree:true}).forEach(a=>a.playbackRate=1.7);setTimeout(endSplash,calm?500:1200);
+$("fail").remove();
 </script>
 </body>
 </html>

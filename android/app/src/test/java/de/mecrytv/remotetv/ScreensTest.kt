@@ -106,6 +106,38 @@ class ScreensTest {
         shot("klein-verloren")
     }
 
+    @Test @Config(qualifiers = "w844dp-h390dp-land-xhdpi") fun `Handy waagerecht`() {
+        show(remote)
+        shot("quer")
+        val keys = Key.entries - Key.Delete
+        keys.forEach { click(it.label) }
+        APPS.forEach { click("${it.name} starten") }
+        click("Eingänge")
+        assertEquals(keys.map { it.ecp } + APPS.map { "launch ${it.id}" } + "open Inputs", log)
+        for ((name, s) in mapOf(
+            "suche" to UiState(splash = false),
+            "gefunden" to UiState(splash = false, screen = Screen.Found, found = listOf(tv)),
+            "gesperrt" to UiState(splash = false, screen = Screen.Blocked, tv = tv),
+            "verloren" to remote.copy(isLost = true),
+            "eingaenge" to remote.copy(sheet = Sheet.Inputs),
+            "geraet" to remote.copy(sheet = Sheet.Device),
+            "text" to remote.copy(sheet = Sheet.Text),
+            "adresse" to remote.copy(sheet = Sheet.Address, addressError = "Bitte eine Adresse eingeben."),
+        )) {
+            state = s
+            rule.mainClock.advanceTimeBy(1000)
+            shot("quer-$name")
+        }
+    }
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-xhdpi") fun `kleines Handy waagerecht`() {
+        show(remote)
+        shot("quer-klein")
+        state = remote.copy(isLost = true)
+        rule.mainClock.advanceTimeBy(1000)
+        shot("quer-klein-verloren")
+    }
+
     @Test @Config(qualifiers = "w430dp-h932dp-xhdpi") fun `grosses Handy`() { show(remote); shot("gross") }
 
     @Test fun `grosse Systemschrift`() {

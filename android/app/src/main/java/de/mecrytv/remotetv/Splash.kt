@@ -76,7 +76,7 @@ fun Splash(onEnd: () -> Unit) {
         Arrangement.Center,
         Alignment.CenterHorizontally,
     ) {
-        Canvas(Modifier.width(230.dp).aspectRatio(244f / 190f)) {
+        Canvas(Modifier.width(if (isWide()) 170.dp else 230.dp).aspectRatio(244f / 190f)) {
             scale(size.width / 244f, Offset.Zero) {
                 drawRoundRect(
                     Brush.radialGradient(listOf(Violet.copy(alpha = .75f), Violet.copy(alpha = .05f)), Offset(122f, 120f), 100f),

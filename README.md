@@ -12,6 +12,7 @@ Eigene Fernbedienung für einen Roku-Fernseher im Heimnetz: als Android-App und 
 - Text ins Suchfeld am Fernseher schreiben
 - Fernseher ein- und ausschalten
 - Anzeigen, welche App läuft und ob gerade abgespielt oder pausiert wird
+- Hochkant und waagerecht bedienen, die Tasten ordnen sich passend an
 - Fernseher im WLAN suchen und sich beim nächsten Start selbst verbinden
 
 Entwickelt und getestet mit einem Sharp Roku TV (50FJ2E, Roku OS 16). Die Namen der Eingänge und die Auswahl der Apps stehen fest im Code: in `Roku.kt` für Android und in `index.html` für die Web-App.
@@ -60,6 +61,7 @@ Das Zertifikat gilt nur für diese eine Adresse und 825 Tage. Danach oder bei ei
 | Ausgeschalteter Fernseher wird nicht gefunden | Einmal bei eingeschaltetem Fernseher suchen. Danach merkt ihn sich der Helfer (Web-App) oder das Handy (Android) und kann ihn über Ein/Aus wecken. Das dauert rund 10 Sekunden. |
 | „Der Fernseher lässt die Steuerung noch nicht zu“ | Netzwerkzugriff wie oben beschrieben auf „Aktiviert“ stellen. |
 | Tasten reagieren manchmal erst nach 2 Sekunden | Der Fernseher ist kurz aus dem WLAN verschwunden. Ein Netzwerkkabel am Fernseher hilft. |
+| „Die App lädt nicht“ | Auf „Neu laden“ tippen. Das holt die Seite frisch vom Helfer, dafür muss das Handy im WLAN sein. |
 | Seite lädt auf dem iPhone nicht | Läuft der Helfer? Port 8080 gehört zu `http://`, Port 8443 zu `https://`. |
 
 ## Selbst bauen

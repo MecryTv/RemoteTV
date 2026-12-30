@@ -10,19 +10,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -63,48 +69,85 @@ fun LostScreen(state: UiState, actions: Actions) {
     } else {
         null
     }
-    SetupFrame({
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).background(Accent, CircleShape))
-            Label(if (state.isBusy) "Verbinde …" else "Die App versucht es von selbst weiter", size = 14, weight = 600, color = Muted)
-        }
-        if (state.isAway) {
-            ActionButton("WLAN-Einstellungen öffnen", actions::openWifi)
-        } else {
-            ActionButton(if (state.isBusy) "Verbinde …" else "Neu verbinden", actions::reconnect, isEnabled = !state.isBusy)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("Einschalten", { actions.press(Key.Power) }, Modifier.weight(1f), isPrimary = false, icon = Icon.Power, isEnabled = !state.isBusy)
-                ActionButton("Anderer Fernseher", actions::search, Modifier.weight(1f), isPrimary = false)
+    if (isWide()) {
+        Row(Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 6.dp), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+                NoSignal(time)
+                Problem(state)
+                Trying(state)
+            }
+            BoxWithConstraints(Modifier.weight(1.15f)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
+                    Route(state, time)
+                    Column(Modifier.padding(vertical = 8.dp)) { Tip(state) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Ways(state, actions) }
+                }
             }
         }
+        return
+    }
+    SetupFrame({
+        Trying(state, Modifier.fillMaxWidth().padding(bottom = 6.dp))
+        Ways(state, actions)
     }) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             NoSignal(time)
             Spacer(Modifier.height(20.dp))
-            Label(
-                if (state.isAway) "Nicht im WLAN von zu Hause" else "Kein Signal vom Fernseher",
-                Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive }, 25, 700, spacing = -.015f, align = TextAlign.Center,
-            )
-            Spacer(Modifier.height(26.dp))
-            Row(Modifier.widthIn(max = 330.dp).fillMaxWidth()) {
-                Station(Icon.Phone, "Handy", if (state.isAway) Hop.Bad else Hop.Ok, if (state.isAway) "Anderes Netz" else "Verbunden", state.isBusy)
-                Wire(if (state.isAway) Hop.Unknown else Hop.Bad, time, Modifier.weight(1f))
-                Station(Icon.Tv, "Fernseher", if (state.isAway) Hop.Unknown else Hop.Bad, if (state.isAway) "Unbekannt" else "Antwortet nicht", state.isBusy)
-            }
+            Problem(state)
+            Spacer(Modifier.height(14.dp))
+            Route(state, time)
             Spacer(Modifier.height(22.dp))
-            val shape = RoundedCornerShape(20.dp)
-            Column(
-                Modifier.fillMaxWidth().background(CardBg, shape).border(1.dp, Color.White.copy(alpha = .07f), shape).padding(16.dp, 14.dp),
-                Arrangement.spacedBy(3.dp),
-            ) {
-                Label(if (state.isAway) "Prüf das WLAN am Handy" else "Prüf den Fernseher", weight = 700)
-                Label(
-                    if (state.isAway) "Die Fernbedienung geht nur, wenn Handy und Fernseher im selben WLAN sind."
-                    else "Ist er ganz aus, hilft „Einschalten“. Sonst ist oft nur kurz sein WLAN weg.",
-                    size = 14, color = Muted,
-                )
-            }
+            Tip(state)
         }
+    }
+}
+
+@Composable
+private fun Problem(state: UiState) = Label(
+    if (state.isAway) "Nicht im WLAN von zu Hause" else "Kein Signal vom Fernseher",
+    Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive }, 25, 700, spacing = -.015f, align = TextAlign.Center,
+)
+
+@Composable
+private fun Trying(state: UiState, modifier: Modifier = Modifier) =
+    Row(modifier, Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(Accent, CircleShape))
+        Label(if (state.isBusy) "Verbinde …" else "Die App versucht es von selbst weiter", size = 14, weight = 600, color = Muted)
+    }
+
+@Composable
+private fun Ways(state: UiState, actions: Actions) {
+    if (state.isAway) {
+        ActionButton("WLAN-Einstellungen öffnen", actions::openWifi)
+    } else {
+        ActionButton(if (state.isBusy) "Verbinde …" else "Neu verbinden", actions::reconnect, isEnabled = !state.isBusy)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Einschalten", { actions.press(Key.Power) }, Modifier.weight(1f), isPrimary = false, icon = Icon.Power, isEnabled = !state.isBusy)
+            ActionButton("Anderer Fernseher", actions::search, Modifier.weight(1f), isPrimary = false)
+        }
+    }
+}
+
+@Composable
+private fun Route(state: UiState, time: Float?) = Row(Modifier.widthIn(max = 330.dp).fillMaxWidth().padding(top = 12.dp)) {
+    Station(Icon.Phone, "Handy", if (state.isAway) Hop.Bad else Hop.Ok, if (state.isAway) "Anderes Netz" else "Verbunden", state.isBusy)
+    Wire(if (state.isAway) Hop.Unknown else Hop.Bad, time, Modifier.weight(1f))
+    Station(Icon.Tv, "Fernseher", if (state.isAway) Hop.Unknown else Hop.Bad, if (state.isAway) "Unbekannt" else "Antwortet nicht", state.isBusy)
+}
+
+@Composable
+private fun Tip(state: UiState) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier.fillMaxWidth().background(CardBg, shape).border(1.dp, Color.White.copy(alpha = .07f), shape).padding(16.dp, 14.dp),
+        Arrangement.spacedBy(3.dp),
+    ) {
+        Label(if (state.isAway) "Prüf das WLAN am Handy" else "Prüf den Fernseher", weight = 700)
+        Label(
+            if (state.isAway) "Die Fernbedienung geht nur, wenn Handy und Fernseher im selben WLAN sind."
+            else "Ist er ganz aus, hilft „Einschalten“. Sonst ist oft nur kurz sein WLAN weg.",
+            size = 14, color = Muted,
+        )
     }
 }
 

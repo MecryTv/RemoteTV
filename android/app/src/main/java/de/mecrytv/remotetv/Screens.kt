@@ -24,18 +24,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +75,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -110,38 +120,74 @@ fun App(state: UiState, actions: Actions) {
 
 /* ---------- Fernbedienung ---------- */
 
+/** Handy waagerecht. Fragt das Gerät und nicht den freien Platz, sonst schaltet die Bildschirmtastatur um. */
 @Composable
-private fun Remote(state: UiState, actions: Actions) = BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-    val side = if (maxWidth <= 375.dp) 18.dp else 22.dp
-    val ring = min(maxWidth * .66f, maxHeight * .31f).coerceIn(200.dp, 264.dp)
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(side, 10.dp),
-        Arrangement.SpaceBetween,
-    ) {
-        Header(state, actions)
-        Spacer(Modifier.height(10.dp))
-        Column(Modifier.alpha(if (state.isOn) 1f else .45f), Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                APPS.take(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
+internal fun isWide() = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp && it.screenHeightDp < 500 }
+
+@Composable
+private fun Remote(state: UiState, actions: Actions) =
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
+        if (isWide()) {
+            val pad = (maxWidth * .32f).coerceIn(200.dp, 270.dp)
+            val ring = min(min(maxHeight * .66f, pad - 12.dp), 236.dp)
+            Row(Modifier.fillMaxSize().padding(12.dp, 10.dp), Arrangement.spacedBy(18.dp)) {
+                Pad(ring, actions, Modifier.width(pad).fillMaxHeight())
+                Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
+                    Display(state, actions, Modifier.fillMaxWidth())
+                    AppGrid(state, actions, Modifier.weight(1f))
+                    MediaKeys(actions)
+                }
+                Column(Modifier.width(70.dp), Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.height(80.dp).fillMaxWidth(), Alignment.Center) { PowerKey(state, actions) }
+                    VolumeBar(actions, isTall = true)
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                APPS.drop(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
-                val isActive = state.isOn && INPUTS.any { it.name == state.app }
-                MetalKey(
-                    "Eingänge", { actions.open(Sheet.Inputs) }, Modifier.weight(1f).aspectRatio(4 / 3f),
-                    RoundedCornerShape(14.dp), if (isActive) Accent else KeyFg,
-                ) { tint ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Glyph(Icon.Hdmi, tint, size = 26.dp, stroke = 1.5f)
-                        Label("Eingänge", size = 13, weight = 600, color = tint)
-                    }
+        } else {
+            val side = if (maxWidth <= 375.dp) 18.dp else 22.dp
+            val ring = min(maxWidth * .66f, maxHeight * .31f).coerceIn(200.dp, 264.dp)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(side, 10.dp),
+                Arrangement.SpaceBetween,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Display(state, actions, Modifier.weight(1f))
+                    PowerKey(state, actions)
+                }
+                Spacer(Modifier.height(10.dp))
+                AppGrid(state, actions)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Pad(ring, actions, Modifier.fillMaxWidth().height(ring))
+                    VolumeBar(actions)
+                    MediaKeys(actions)
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Controls(ring, actions)
     }
-}
+
+@Composable
+private fun AppGrid(state: UiState, actions: Actions, modifier: Modifier = Modifier) =
+    Column(modifier.alpha(if (state.isOn) 1f else .45f), Arrangement.spacedBy(10.dp)) {
+        // Quer füllen die Kacheln den Platz, hochkant haben sie das Seitenverhältnis der Logos.
+        val row = if (isWide()) Modifier.weight(1f) else Modifier
+        val tile = if (isWide()) Modifier.fillMaxHeight() else Modifier.aspectRatio(4 / 3f)
+        Row(row, Arrangement.spacedBy(10.dp)) {
+            APPS.take(3).forEach { AppTile(it, state, actions, Modifier.weight(1f).then(tile)) }
+        }
+        Row(row, Arrangement.spacedBy(10.dp)) {
+            APPS.drop(3).forEach { AppTile(it, state, actions, Modifier.weight(1f).then(tile)) }
+            val isActive = state.isOn && INPUTS.any { it.name == state.app }
+            MetalKey(
+                "Eingänge", { actions.open(Sheet.Inputs) }, Modifier.weight(1f).then(tile),
+                RoundedCornerShape(14.dp), if (isActive) Accent else KeyFg,
+            ) { tint ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Glyph(Icon.Hdmi, tint, size = 26.dp, stroke = 1.5f)
+                    Label("Eingänge", size = 13, weight = 600, color = tint)
+                }
+            }
+        }
+    }
 
 private fun playLabel(play: String) = when (play) {
     "play" -> "läuft"
@@ -151,13 +197,11 @@ private fun playLabel(play: String) = when (play) {
 }
 
 @Composable
-private fun Header(state: UiState, actions: Actions) = Row(
-    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-) {
+private fun Display(state: UiState, actions: Actions, modifier: Modifier) {
     val shape = RoundedCornerShape(22.dp)
     val title = if (state.isOn) state.app ?: "Startseite" else "Fernseher aus"
     val isSlow = state.isSlow && state.isOn
-    Tappable("$title. Fernseher wechseln oder neu suchen", { actions.open(Sheet.Device) }, Modifier.weight(1f)) {
+    Tappable("$title. Fernseher wechseln oder neu suchen", { actions.open(Sheet.Device) }, modifier) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = 80.dp).background(Color(0xFF050408), shape)
                 .border(1.dp, Brush.verticalGradient(listOf(Color.Black, Color.White.copy(alpha = .1f))), shape)
@@ -178,10 +222,13 @@ private fun Header(state: UiState, actions: Actions) = Row(
             }
         }
     }
+}
+
+@Composable
+private fun PowerKey(state: UiState, actions: Actions) =
     MetalKey("Ein/Aus", { actions.press(Key.Power) }, Modifier.size(64.dp), tint = PowerRed, pressedTint = PowerRed, isEnabled = !state.isBusy) {
         if (state.isBusy) Spinner() else Glyph(Icon.Power, it, size = 24.dp)
     }
-}
 
 @Composable
 private fun AppTile(app: TvApp, state: UiState, actions: Actions, modifier: Modifier) {
@@ -189,7 +236,7 @@ private fun AppTile(app: TvApp, state: UiState, actions: Actions, modifier: Modi
     Tappable("${app.name} starten", { actions.launch(app) }, modifier.semantics { selected = isActive }) { isPressed ->
         val shape = RoundedCornerShape(14.dp)
         Box(
-            Modifier.fillMaxWidth().aspectRatio(4 / 3f)
+            Modifier.fillMaxSize()
                 .graphicsLayer { val s = if (isPressed) .96f else 1f; scaleX = s; scaleY = s }
                 .shadow(8.dp, shape).background(Color(0xFF1A1A1D), shape).clip(shape)
                 .border(if (isActive) 2.5.dp else 1.dp, if (isActive) Accent else Color.White.copy(alpha = .1f), shape),
@@ -209,28 +256,26 @@ private fun TvImage(app: TvApp, image: ImageBitmap?, light: Float, fallback: @Co
     )
 }
 
+/** Steuerkreuz mit den vier runden Tasten in den Ecken. */
 @Composable
-private fun Controls(ring: Dp, actions: Actions) {
+private fun Pad(ring: Dp, actions: Actions, modifier: Modifier) = Box(modifier) {
     @Composable
     fun Round(key: Key, icon: Icon, modifier: Modifier) =
         MetalKey(key.label, { actions.press(key) }, modifier.size(56.dp), isInstant = true) { Glyph(icon, it) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(Modifier.fillMaxWidth().height(ring)) {
-            Dpad(ring, actions, Modifier.align(Alignment.Center))
-            Round(Key.Back, Icon.Back, Modifier.align(Alignment.TopStart))
-            Round(Key.Home, Icon.Home, Modifier.align(Alignment.TopEnd))
-            Round(Key.Options, Icon.Star, Modifier.align(Alignment.BottomStart))
-            MetalKey("Text eingeben", { actions.open(Sheet.Text) }, Modifier.align(Alignment.BottomEnd).size(56.dp)) {
-                Glyph(Icon.Keyboard, it)
-            }
-        }
-        VolumeBar(actions)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(Triple(Key.Rewind, Icon.Rewind, 1f), Triple(Key.Play, Icon.Play, 1.5f), Triple(Key.Forward, Icon.Forward, 1f)).forEach { (key, icon, share) ->
-                MetalKey(key.label, { actions.press(key) }, Modifier.weight(share).height(58.dp), isInstant = true) { Glyph(icon, it) }
-            }
-        }
+    Dpad(ring, actions, Modifier.align(Alignment.Center))
+    Round(Key.Back, Icon.Back, Modifier.align(Alignment.TopStart))
+    Round(Key.Home, Icon.Home, Modifier.align(Alignment.TopEnd))
+    Round(Key.Options, Icon.Star, Modifier.align(Alignment.BottomStart))
+    MetalKey("Text eingeben", { actions.open(Sheet.Text) }, Modifier.align(Alignment.BottomEnd).size(56.dp)) {
+        Glyph(Icon.Keyboard, it)
+    }
+}
+
+@Composable
+private fun MediaKeys(actions: Actions) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    listOf(Triple(Key.Rewind, Icon.Rewind, 1f), Triple(Key.Play, Icon.Play, 1.5f), Triple(Key.Forward, Icon.Forward, 1f)).forEach { (key, icon, share) ->
+        MetalKey(key.label, { actions.press(key) }, Modifier.weight(share).height(58.dp), isInstant = true) { Glyph(icon, it) }
     }
 }
 
@@ -272,43 +317,64 @@ private fun Dpad(size: Dp, actions: Actions, modifier: Modifier) = Box(
 }
 
 @Composable
-private fun VolumeBar(actions: Actions) = Row(
-    Modifier.fillMaxWidth().height(62.dp).shadow(9.dp, CircleShape).background(KeyBrush, CircleShape).border(1.dp, KeyEdge, CircleShape).clip(CircleShape),
-) {
+private fun VolumeBar(actions: Actions, isTall: Boolean = false) {
+    val frame = Modifier.shadow(9.dp, CircleShape).background(KeyBrush, CircleShape).border(1.dp, KeyEdge, CircleShape).clip(CircleShape)
+
     @Composable
     fun Part(key: Key, modifier: Modifier, canRepeat: Boolean, content: @Composable (Color) -> Unit) = Tappable(
-        key.label, { actions.press(key) }, modifier.fillMaxHeight(), onRepeat = if (canRepeat) ({ actions.press(key, isRepeat = true) }) else null, isInstant = true,
+        key.label, { actions.press(key) }, modifier, onRepeat = if (canRepeat) ({ actions.press(key, isRepeat = true) }) else null, isInstant = true,
         // Der Fernseher braucht 250 ms je Tastendruck. Schneller gesendete stauen sich dort und laufen nach dem Loslassen weiter.
         repeatAfter = 500, repeatEvery = 250,
     ) { isPressed ->
-        Row(
-            Modifier.fillMaxSize().background(if (isPressed) Color.Black.copy(alpha = .3f) else Color.Transparent),
-            Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
-        ) { content(if (isPressed) Accent else KeyFg) }
+        val fill = Modifier.fillMaxSize().background(if (isPressed) Color.Black.copy(alpha = .3f) else Color.Transparent)
+        val color = if (isPressed) Accent else KeyFg
+        if (isTall) Column(fill, Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { content(color) }
+        else Row(fill, Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { content(color) }
     }
 
     @Composable
-    fun Divider() = Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black.copy(alpha = .55f)))
+    fun Divider(modifier: Modifier) = Box(modifier.background(Color.Black.copy(alpha = .55f)))
 
-    Part(Key.VolumeDown, Modifier.weight(1f), true) { Glyph(Icon.Minus, it); Label("Leiser", size = 14, weight = 600, color = it) }
-    Divider()
-    Part(Key.Mute, Modifier.width(76.dp), false) { Glyph(Icon.Mute, it) }
-    Divider()
-    Part(Key.VolumeUp, Modifier.weight(1f), true) { Label("Lauter", size = 14, weight = 600, color = it); Glyph(Icon.Plus, it) }
+    if (isTall) {
+        Column(Modifier.fillMaxSize().then(frame)) {
+            Part(Key.VolumeUp, Modifier.weight(1f).fillMaxWidth(), true) { Glyph(Icon.Plus, it); Label("Lauter", size = 13, weight = 600, color = it) }
+            Divider(Modifier.height(1.dp).fillMaxWidth())
+            Part(Key.Mute, Modifier.height(52.dp).fillMaxWidth(), false) { Glyph(Icon.Mute, it) }
+            Divider(Modifier.height(1.dp).fillMaxWidth())
+            Part(Key.VolumeDown, Modifier.weight(1f).fillMaxWidth(), true) { Glyph(Icon.Minus, it); Label("Leiser", size = 13, weight = 600, color = it) }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().height(62.dp).then(frame)) {
+            Part(Key.VolumeDown, Modifier.weight(1f).fillMaxHeight(), true) { Glyph(Icon.Minus, it); Label("Leiser", size = 14, weight = 600, color = it) }
+            Divider(Modifier.width(1.dp).fillMaxHeight())
+            Part(Key.Mute, Modifier.width(76.dp).fillMaxHeight(), false) { Glyph(Icon.Mute, it) }
+            Divider(Modifier.width(1.dp).fillMaxHeight())
+            Part(Key.VolumeUp, Modifier.weight(1f).fillMaxHeight(), true) { Label("Lauter", size = 14, weight = 600, color = it); Glyph(Icon.Plus, it) }
+        }
+    }
 }
 
 /* ---------- Suchen und verbinden ---------- */
 
-/** Inhalt oben (scrollt bei Bedarf), Knöpfe unten. */
+/** Inhalt oben und Knöpfe unten, quer nebeneinander. Der Inhalt scrollt bei Bedarf. */
 @Composable
-internal fun SetupFrame(buttons: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 12.dp)) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = min(maxHeight * .08f, 64.dp)), content = content)
+internal fun SetupFrame(buttons: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val frame = Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 12.dp)
+    if (isWide()) {
+        Row(frame, Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), content = content)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), content = buttons)
         }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+    } else {
+        Column(frame) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = min(maxHeight * .08f, 64.dp)), content = content)
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+        }
     }
+}
 
 @Composable
 private fun Title(text: String, lead: String, isCentered: Boolean = false) {
@@ -322,25 +388,39 @@ private fun Title(text: String, lead: String, isCentered: Boolean = false) {
 private fun AddressButton(actions: Actions) = ActionButton("Adresse von Hand eingeben", { actions.open(Sheet.Address) }, isPrimary = false)
 
 @Composable
-private fun SearchScreen(actions: Actions) = Column(Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 12.dp)) {
-    Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+private fun SearchScreen(actions: Actions) {
+    val frame = Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 12.dp)
+    if (isWide()) {
+        Row(frame, Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
+            Radar(Modifier.weight(1.15f), 150.dp)
+            Box(Modifier.weight(1f)) { AddressButton(actions) }
+        }
+    } else {
+        Column(frame) {
+            Radar(Modifier.weight(1f).fillMaxWidth(), 220.dp)
+            AddressButton(actions)
+        }
+    }
+}
+
+@Composable
+private fun Radar(modifier: Modifier, size: Dp) =
+    Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
         val wave by rememberInfiniteTransition(label = "Suche").animateFloat(
             0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "Welle",
         )
-        Box(Modifier.size(220.dp), Alignment.Center) {
+        Box(Modifier.size(size), Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 repeat(3) { i ->
                     val p = (wave + i / 3f) % 1f
-                    drawCircle(Accent, size.width / 2 * (.38f + .62f * p), alpha = .9f * (1 - p), style = Stroke(2.dp.toPx()))
+                    drawCircle(Accent, this.size.width / 2 * (.38f + .62f * p), alpha = .9f * (1 - p), style = Stroke(2.dp.toPx()))
                 }
             }
             Disc(Icon.Tv)
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(if (isWide()) 14.dp else 28.dp))
         Title("Suche Fernseher …", "Handy und Fernseher müssen\nim selben WLAN sein.", isCentered = true)
     }
-    AddressButton(actions)
-}
 
 @Composable
 private fun FoundScreen(state: UiState, actions: Actions) = SetupFrame({
@@ -449,9 +529,14 @@ private fun Sheets(state: UiState, actions: Actions) {
                 .clickable(null, null, onClickLabel = "Schließen") { actions.open(null) },
         )
     }
-    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+    val isTop = isWide() && last.hasField
+    val from = if (isTop) -1 else 1
+    Box(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        if (isTop) Alignment.TopCenter else Alignment.BottomCenter,
+    ) {
         AnimatedVisibility(
-            state.sheet != null, enter = slideInVertically(tween(200)) { it }, exit = slideOutVertically(tween(150)) { it },
+            state.sheet != null, enter = slideInVertically(tween(200)) { it * from }, exit = slideOutVertically(tween(150)) { it * from },
         ) {
             when (last) {
                 Sheet.Text -> TextSheet(actions)
@@ -464,16 +549,20 @@ private fun Sheets(state: UiState, actions: Actions) {
     }
 }
 
+/** Diese Panels hängen quer am oberen Rand, unten liegt die Bildschirmtastatur. */
+private val Sheet?.hasField get() = this == Sheet.Text || this == Sheet.Address
+
 @Composable
-private fun SheetFrame(title: String, actions: Actions, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+private fun SheetFrame(title: String, actions: Actions, isTop: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val shape = if (isTop) RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp) else RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     Column(
-        Modifier.fillMaxWidth().background(Color(0xFF1B1A21), shape).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .1f), Color.Transparent)), shape)
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().background(Color(0xFF1B1A21), shape).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .1f), Color.Transparent)), shape)
             .clickable(null, null) {}
-            .imePadding().navigationBarsPadding().padding(22.dp, 12.dp),
+            .then(if (isTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding()).imePadding()
+            .verticalScroll(rememberScrollState()).padding(22.dp, if (isTop) 6.dp else 12.dp),
     ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).background(Color.White.copy(alpha = .2f), CircleShape))
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!isTop) Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).background(Color.White.copy(alpha = .2f), CircleShape))
+        Row(Modifier.padding(top = if (isTop) 0.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(title, Modifier.weight(1f).semantics { heading() }, 19, 700)
             Tappable("Schließen", { actions.open(null) }, Modifier.size(48.dp)) { Glyph(Icon.Close, Muted) }
         }
@@ -505,41 +594,52 @@ private fun Field(
 }
 
 @Composable
-private fun TextSheet(actions: Actions) = SheetFrame("Text eingeben", actions) {
+private fun TextSheet(actions: Actions) = SheetFrame("Text eingeben", actions, isWide()) {
+    val isWide = isWide()
     var text by rememberSaveable { mutableStateOf("") }
-    Label("Landet im offenen Suchfeld am Fernseher.", size = 14, color = Muted)
-    Spacer(Modifier.height(14.dp))
+    if (!isWide) {
+        Label("Landet im offenen Suchfeld am Fernseher.", size = 14, color = Muted)
+        Spacer(Modifier.height(14.dp))
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(text, { text = it }, "z. B. Tatort", "Text für den Fernseher", KeyboardOptions(imeAction = ImeAction.Send), { actions.type(text) }, Modifier.weight(1f))
         MetalKey(
             "Zeichen am Fernseher löschen", { actions.press(Key.Delete) }, Modifier.size(56.dp), RoundedCornerShape(18.dp),
             onRepeat = { actions.press(Key.Delete, isRepeat = true) },
         ) { Glyph(Icon.Backspace, it) }
+        if (isWide) ActionButton("Senden", { actions.type(text) }, Modifier.width(140.dp))
     }
-    Spacer(Modifier.height(10.dp))
-    ActionButton("Senden", { actions.type(text) })
+    if (!isWide) {
+        Spacer(Modifier.height(10.dp))
+        ActionButton("Senden", { actions.type(text) })
+    }
 }
 
 @Composable
 private fun InputsSheet(state: UiState, actions: Actions) = SheetFrame("Eingang wählen", actions) {
     Spacer(Modifier.height(8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        INPUTS.forEach { input ->
-            val isActive = state.isOn && state.app == input.name
-            Tappable("${input.name} wählen", { actions.launch(input) }, Modifier.semantics { selected = isActive }) { isPressed ->
-                val shape = RoundedCornerShape(18.dp)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).background(if (isPressed) Color(0xFF35343E) else Color(0xFF2B2A33), shape)
-                        .border(if (isActive) 2.dp else 1.dp, if (isActive) Accent else Color.White.copy(alpha = .05f), shape).padding(8.dp, 8.dp, 16.dp, 8.dp),
-                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF0B0B0D)), Alignment.Center) {
-                        TvImage(input, state.icons[input.id], 1f) { Glyph(Icon.Hdmi, Color.White, size = 34.dp, stroke = 1.3f) }
-                    }
-                    Label(input.name, Modifier.weight(1f), 16, 600)
-                    Label(if (isActive) "aktiv" else input.port, size = 13, weight = 600, color = if (isActive) Color(0xFFC3A1FF) else Muted)
-                }
+        INPUTS.chunked(if (isWide()) 2 else 1).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { InputRow(it, state, actions, Modifier.weight(1f)) } }
+        }
+    }
+}
+
+@Composable
+private fun InputRow(input: TvApp, state: UiState, actions: Actions, modifier: Modifier) {
+    val isActive = state.isOn && state.app == input.name
+    Tappable("${input.name} wählen", { actions.launch(input) }, modifier.semantics { selected = isActive }) { isPressed ->
+        val shape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).background(if (isPressed) Color(0xFF35343E) else Color(0xFF2B2A33), shape)
+                .border(if (isActive) 2.dp else 1.dp, if (isActive) Accent else Color.White.copy(alpha = .05f), shape).padding(8.dp, 8.dp, 16.dp, 8.dp),
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF0B0B0D)), Alignment.Center) {
+                TvImage(input, state.icons[input.id], 1f) { Glyph(Icon.Hdmi, Color.White, size = 34.dp, stroke = 1.3f) }
             }
+            Label(input.name, Modifier.weight(1f), 16, 600)
+            Label(if (isActive) "aktiv" else input.port, size = 13, weight = 600, color = if (isActive) Color(0xFFC3A1FF) else Muted)
         }
     }
 }
@@ -555,17 +655,30 @@ private fun DeviceSheet(state: UiState, actions: Actions) = SheetFrame("Dein Fer
 }
 
 @Composable
-private fun AddressSheet(state: UiState, actions: Actions) = SheetFrame("Adresse eingeben", actions) {
+private fun AddressSheet(state: UiState, actions: Actions) = SheetFrame("Adresse eingeben", actions, isWide()) {
+    val isWide = isWide()
     var ip by rememberSaveable { mutableStateOf("") }
-    Label("Steht am Fernseher in den Einstellungen unter Netzwerk.", size = 14, color = Muted)
-    Spacer(Modifier.height(14.dp))
-    Field(
-        ip, { ip = it }, "192.168.0.82", "IP-Adresse des Fernsehers", KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
-        { actions.connectAddress(ip) }, Modifier.fillMaxWidth(), state.addressError,
-    )
+
+    @Composable
+    fun Connect(modifier: Modifier) =
+        ActionButton(if (state.isBusy) "Verbinde …" else "Verbinden", { actions.connectAddress(ip) }, modifier, isEnabled = !state.isBusy)
+
+    if (!isWide) {
+        Label("Steht am Fernseher in den Einstellungen unter Netzwerk.", size = 14, color = Muted)
+        Spacer(Modifier.height(14.dp))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Field(
+            ip, { ip = it }, "192.168.0.82", "IP-Adresse des Fernsehers", KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
+            { actions.connectAddress(ip) }, Modifier.weight(1f), state.addressError,
+        )
+        if (isWide) Connect(Modifier.width(140.dp))
+    }
     if (state.addressError.isNotEmpty()) {
         Label(state.addressError, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Assertive }, 14, 600, Color(0xFFFF9BA3))
     }
-    Spacer(Modifier.height(12.dp))
-    ActionButton(if (state.isBusy) "Verbinde …" else "Verbinden", { actions.connectAddress(ip) }, isEnabled = !state.isBusy)
+    if (!isWide) {
+        Spacer(Modifier.height(12.dp))
+        Connect(Modifier)
+    }
 }
