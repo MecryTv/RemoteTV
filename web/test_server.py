@@ -96,10 +96,11 @@ class HelperTest(unittest.TestCase):
         threading.Thread(target=web.serve_forever, daemon=True).start()
         context = ssl.create_default_context(cadata=ca)
         # Eine Verbindung, die nichts sagt, darf die anderen nicht aufhalten.
-        with socket.create_connection(web.server_address), contextlib.closing(
-                http.client.HTTPSConnection(*web.server_address, timeout=5, context=context)) as c:
-            c.request("GET", "/sw.js")
-            r = c.getresponse()
+        with socket.create_connection(web.server_address), context.wrap_socket(
+                socket.create_connection(web.server_address, timeout=5), server_hostname="127.0.0.1") as c:
+            c.sendall(b"GET /sw.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            r = http.client.HTTPResponse(c)
+            r.begin()
             self.assertEqual((r.status, r.read()), (200, (server.HERE / "sw.js").read_bytes()))
         web.shutdown()
         web.server_close()
