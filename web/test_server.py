@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -80,6 +81,12 @@ class HelperTest(unittest.TestCase):
         self.assertEqual((code, data["name"], data["app"]["name"], data["play"]), (200, "Sharp Roku TV", "Netflix & Co", "pause"))
         mode["ecp"] = "limited"
         self.assertFalse(json.loads(self.ask("/api/tv?ip=127.0.0.1")[1])["controllable"])
+
+    def test_page_opens_offline(self):
+        """Das Handy muss die Seite behalten dürfen, sonst bleibt der Bildschirm ohne Netz schwarz."""
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.web.server_port}/") as r:
+            self.assertEqual(r.headers["Cache-Control"], "max-age=31536000")
+        self.assertIn(b'get("reload")', self.ask("/")[1])
 
     def test_send(self):
         for command in ("keypress/Home", "launch/tvinput.hdmi1", "keypress/Lit_%C3%BC", "keypress/Lit_'"):

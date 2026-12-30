@@ -749,9 +749,17 @@ txt.onkeydown=e=>{if(e.key=="Enter")type()};
 $("scrim").onclick=()=>panel(null);
 document.addEventListener("keydown",e=>{if(e.key=="Escape"){if(openEl)panel(null);else endSplash()}});
 
+/* Die Seite startet aus dem Speicher des Handys, damit sie auch ohne Netz erscheint. Liegt auf dem Raspi eine neue, wird sie geladen. */
+async function renew(){
+  try{
+    const get=async cache=>{const r=await fetch("/",{cache});if(!r.ok)throw 0;return r.text()};
+    const old=await get("force-cache");if(old!=await get("reload"))location.reload();
+  }catch{}
+}
 function endSplash(){splash.classList.remove("run")}
 build();tv=load();
 if(tv&&tv.ip){view("fern");pictures();reconnect()}else search();
+renew();
 splash.classList.add("run");splash.getAnimations({subtree:true}).forEach(a=>a.playbackRate=1.7);setTimeout(endSplash,calm?500:1200);
 </script>
 </body>

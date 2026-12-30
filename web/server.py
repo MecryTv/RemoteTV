@@ -267,7 +267,9 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path in FILES:
             name, kind = FILES[url.path]
-            return self.reply(200, (HERE / name).read_bytes(), kind, "no-cache" if name in ("index.html", "manifest.webmanifest") else "max-age=604800")
+            # Das Handy behält die Seite, sonst bleibt der Bildschirm ohne Netz schwarz. Neue Versionen holt sie sich selbst (renew).
+            cache = {"index.html": "max-age=31536000", "manifest.webmanifest": "no-cache"}.get(name, "max-age=604800")
+            return self.reply(200, (HERE / name).read_bytes(), kind, cache)
         if url.path == "/api/discover":
             return self.handle_api(lambda: self.reply(200, discover()))
         if url.path == "/api/tv":
