@@ -9,3 +9,6 @@ web/known.json
 # Entwürfe enthalten Logos der Streamingdienste
 design/*
 !design/logo/
+# Zertifikat und Schlüssel des Helfers
+*.pem
+*.cer

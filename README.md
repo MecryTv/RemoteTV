@@ -39,6 +39,17 @@ python web/server.py 8080
 
 Beim Start zeigt er die Adresse an, zum Beispiel `http://192.168.0.10:8080`. Diese in Safari öffnen und über „Teilen“ > „Zum Home-Bildschirm“ ablegen. Das Gerät mit dem Helfer muss eingeschaltet bleiben.
 
+### Auch ohne Netz starten (freiwillig)
+
+Ohne Verbindung zum Helfer bleibt die App auf dem iPhone beim Öffnen schwarz. Mit HTTPS legt sie sich auf dem Handy ab und zeigt stattdessen, woran es liegt. Dafür braucht es ein eigenes Zertifikat:
+
+1. Auf dem Gerät mit dem Helfer `python web/zertifikat.py` ausführen (braucht `openssl`) und den Helfer neu starten.
+2. Auf dem iPhone in Safari `http://<Adresse>:8080/zertifikat` öffnen und das Laden erlauben. Dann in den Einstellungen das geladene Profil installieren. Der Fingerabdruck unter „Weitere Details“ muss mit dem aus Schritt 1 übereinstimmen.
+3. Unter Einstellungen > Allgemein > Info > Zertifikatsvertrauenseinstellungen „Remote TV Aussteller“ einschalten.
+4. `https://<Adresse>:8443` in Safari öffnen, zum Home-Bildschirm hinzufügen und von dort einmal im WLAN starten.
+
+Das Zertifikat gilt nur für diese eine Adresse und 825 Tage. Danach oder bei einer neuen Adresse die Schritte wiederholen. Rückgängig machst du alles, indem du das Profil auf dem iPhone unter Allgemein > VPN und Geräteverwaltung löschst.
+
 > **Nicht ins Internet freigeben.** Wer die Seite im Heimnetz öffnen kann, kann den Fernseher bedienen. Eine Anmeldung gibt es nicht.
 
 ## Wenn es hakt
@@ -49,7 +60,7 @@ Beim Start zeigt er die Adresse an, zum Beispiel `http://192.168.0.10:8080`. Die
 | Ausgeschalteter Fernseher wird nicht gefunden | Einmal bei eingeschaltetem Fernseher suchen. Danach merkt ihn sich der Helfer (Web-App) oder das Handy (Android) und kann ihn über Ein/Aus wecken. Das dauert rund 10 Sekunden. |
 | „Der Fernseher lässt die Steuerung noch nicht zu“ | Netzwerkzugriff wie oben beschrieben auf „Aktiviert“ stellen. |
 | Tasten reagieren manchmal erst nach 2 Sekunden | Der Fernseher ist kurz aus dem WLAN verschwunden. Ein Netzwerkkabel am Fernseher hilft. |
-| Seite lädt auf dem iPhone nicht | Läuft der Helfer? Adresse mit `http://` eingeben, nicht `https://`. |
+| Seite lädt auf dem iPhone nicht | Läuft der Helfer? Port 8080 gehört zu `http://`, Port 8443 zu `https://`. |
 
 ## Selbst bauen
 

@@ -4,7 +4,9 @@ import http.client
 import io
 import json
 import pathlib
+import shutil
 import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -13,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 import server
+import zertifikat
 
 posts, mode = [], {"ecp": "enabled"}
 
@@ -81,13 +84,25 @@ class HelperTest(unittest.TestCase):
         mode["ecp"] = "limited"
         self.assertFalse(json.loads(self.ask("/api/tv?ip=127.0.0.1")[1])["controllable"])
 
-    def test_page_opens_offline(self):
-        """Das Handy muss die Seite behalten dürfen, sonst bleibt der Bildschirm ohne Netz schwarz."""
-        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.web.server_port, timeout=10)) as c:
-            c.request("GET", "/")
+    @unittest.skipUnless(shutil.which("openssl"), "openssl fehlt")
+    def test_https(self):
+        self.assertEqual(self.ask("/zertifikat")[0], 404)
+        names = {n: pathlib.Path(self.dir.name) / n for n in ("CA", "CERT", "KEY")}
+        with mock.patch.multiple(server, **names), mock.patch.multiple(zertifikat, **names):
+            zertifikat.create("127.0.0.1", "raspi.local")
+            code, ca = self.ask("/zertifikat")
+            self.assertEqual((code, ca), (200, names["CA"].read_bytes()))
+            web = server.secure_server(("127.0.0.1", 0))
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        context = ssl.create_default_context(cadata=ca)
+        # Eine Verbindung, die nichts sagt, darf die anderen nicht aufhalten.
+        with socket.create_connection(web.server_address), contextlib.closing(
+                http.client.HTTPSConnection(*web.server_address, timeout=5, context=context)) as c:
+            c.request("GET", "/sw.js")
             r = c.getresponse()
-            self.assertEqual(r.getheader("Cache-Control"), "max-age=31536000")
-            self.assertIn(b'get("reload")', r.read())
+            self.assertEqual((r.status, r.read()), (200, (server.HERE / "sw.js").read_bytes()))
+        web.shutdown()
+        web.server_close()
 
     def test_send(self):
         for command in ("keypress/Home", "launch/tvinput.hdmi1", "keypress/Lit_%C3%BC", "keypress/Lit_'"):

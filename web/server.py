@@ -11,6 +11,7 @@ import ipaddress
 import json
 import re
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -23,6 +24,9 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 KNOWN = HERE / "known.json"
+# Erstellt zertifikat.py. Sind sie da, gibt es den Helfer zusätzlich über HTTPS.
+CA, CERT, KEY = HERE / "ca.cer", HERE / "cert.pem", HERE / "key.pem"
+TLS_PORT = 8443
 TV_PORT = 8060
 # Nach einer Pause schläft das WLAN des Fernsehers, die erste Antwort braucht dann einige Sekunden.
 TIMEOUT = 5
@@ -34,6 +38,7 @@ DEADLINE = 10
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manrope.ttf": ("manrope.ttf", "font/ttf"),
     "/icon-180.png": ("icon-180.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
@@ -267,9 +272,9 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path in FILES:
             name, kind = FILES[url.path]
-            # Das Handy behält die Seite, sonst bleibt der Bildschirm ohne Netz schwarz. Neue Versionen holt sie sich selbst (renew).
-            cache = {"index.html": "max-age=31536000", "manifest.webmanifest": "no-cache"}.get(name, "max-age=604800")
-            return self.reply(200, (HERE / name).read_bytes(), kind, cache)
+            return self.reply(200, (HERE / name).read_bytes(), kind, "no-cache" if name in ("index.html", "manifest.webmanifest", "sw.js") else "max-age=604800")
+        if url.path == "/zertifikat" and CA.exists():
+            return self.reply(200, CA.read_bytes(), "application/x-x509-ca-cert")
         if url.path == "/api/discover":
             return self.handle_api(lambda: self.reply(200, discover()))
         if url.path == "/api/tv":
@@ -314,8 +319,17 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         # Handys brechen Verbindungen ständig ab, etwa beim Sperren. Das ist kein Fehler.
-        if not isinstance(sys.exc_info()[1], ConnectionError):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, ssl.SSLError)):
             super().handle_error(request, client_address)
+
+
+def secure_server(address):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(CERT, KEY)
+    server = Server(address, Handler)
+    # Den Handschlag macht erst der Thread der Verbindung, sonst hält ein stummes Gerät alle anderen auf.
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    return server
 
 
 if __name__ == "__main__":
@@ -323,6 +337,12 @@ if __name__ == "__main__":
     server = Server(("0.0.0.0", port), Handler)
     names = sorted({a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET) if is_home_ip(a[4][0])})
     print("Remote TV läuft. Im Browser öffnen:", *[f"http://{n}:{port}" for n in names or ["<Adresse dieses Geräts>"]], flush=True)
+    if CERT.exists():
+        try:
+            threading.Thread(target=secure_server(("0.0.0.0", TLS_PORT)).serve_forever, daemon=True).start()
+            print(f"Mit HTTPS auf Port {TLS_PORT}", flush=True)
+        except OSError as e:
+            print("HTTPS geht nicht:", e, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

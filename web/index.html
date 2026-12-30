@@ -749,11 +749,15 @@ txt.onkeydown=e=>{if(e.key=="Enter")type()};
 $("scrim").onclick=()=>panel(null);
 document.addEventListener("keydown",e=>{if(e.key=="Escape"){if(openEl)panel(null);else endSplash()}});
 
-/* Die Seite startet aus dem Speicher des Handys, damit sie auch ohne Netz erscheint. Liegt auf dem Raspi eine neue, wird sie geladen. */
+/* Über HTTPS legt sw.js die Seite auf dem Handy ab, damit sie auch ohne Netz startet. Liegt auf dem Raspi eine neue, wird sie geladen. */
 async function renew(){
+  if(!navigator.serviceWorker)return;
   try{
-    const get=async cache=>{const r=await fetch("/",{cache});if(!r.ok)throw 0;return r.text()};
-    const old=await get("force-cache");if(old!=await get("reload"))location.reload();
+    await navigator.serviceWorker.register("/sw.js");
+    const old=await caches.match("/");if(!old)return;
+    const r=await fetch("/",{cache:"reload"}),copy=r.clone();
+    if(!r.ok||await old.text()==await r.text())return;
+    await(await caches.open("app")).put("/",copy);location.reload();
   }catch{}
 }
 function endSplash(){splash.classList.remove("run")}
