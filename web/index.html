@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 @font-face{font-family:Manrope;src:url(/manrope.ttf);font-weight:200 800;font-display:swap}
-:root{--fg:#E7E2F3;--mu:#A9A4BA;--acc:#A974FF;--vio:#7B2CFF;--pw:#FF5A66;--key:#D9D3E8;
+:root{--fg:#E7E2F3;--mu:#A9A4BA;--acc:#A974FF;--vio:#7B2CFF;--pw:#FF5A66;--key:#D9D3E8;--am:#FFB454;
   --st:max(26px,env(safe-area-inset-top));--sb:max(22px,env(safe-area-inset-bottom))}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
@@ -91,15 +91,40 @@ h1,h2,p,ol,ul{margin:0;padding:0}
 .srcb{flex-direction:column;gap:5px;font-size:13px;border-radius:14px}
 .srcb svg{width:26px;height:26px;stroke-width:1.5}
 .srcb.on{color:var(--acc)}
-.lostcard{position:absolute;inset:0;border-radius:20px;padding:16px 16px 14px;display:none;flex-direction:column;justify-content:space-between;
-  background:#131218;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 14px 30px -12px #000}
-.lostcard h2{font-size:18px;font-weight:700}
-.lostcard p{color:var(--mu);font-size:14px;margin-top:3px}
-.lostcard div{display:flex;gap:8px}
-.lost .lostcard{display:flex}.lost .apps{visibility:hidden}
-.lost .ctl{opacity:.32;pointer-events:none}
 .lost .led,.off .led{background:#4a4853}
 .off .now b,.off .apps{opacity:.45}
+.slow .led{background:var(--am)}.slow #sent{color:var(--am)}
+
+/* ---------- Keine Verbindung: der Fernseher aus dem Logo ohne Signal, darunter die Strecke ---------- */
+.full{position:absolute;inset:0;z-index:2;padding:var(--st) 22px var(--sb);display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+.lost[data-v=remote] .full{opacity:1;visibility:visible;transition-delay:0s}
+.lost[data-v=remote] #remote{opacity:0;visibility:hidden}
+.full .up{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:clamp(4px,5cqh,44px)}
+.full h1{font-size:25px;line-height:1.2;font-weight:700;letter-spacing:-.015em;margin-top:clamp(12px,2.8cqh,24px);text-wrap:balance}
+.sig{width:clamp(120px,21cqh,178px);height:auto;overflow:visible;stroke-width:0}
+.sig .tv{stroke:#6d6a7a;stroke-width:5}.sig .scr{fill:#0d0c13}.sig .no{stroke:var(--fg);stroke-width:7}
+.sig .arc{stroke:#6d6a7a;stroke-width:8;stroke-dasharray:.1 13}
+.busy .sig .arc{stroke:var(--acc);stroke-dasharray:none;animation:wave .9s infinite}.busy .sig .a2{animation-delay:.15s}.busy .sig .a3{animation-delay:.3s}
+@keyframes wave{0%,100%{opacity:.2}40%{opacity:1}}
+.line{display:flex;align-items:flex-start;width:100%;max-width:330px;margin-top:clamp(16px,3.4cqh,30px)}
+.hop{flex:0 0 92px;display:flex;flex-direction:column;align-items:center;font-size:14px}
+.hop .ic{position:relative;width:58px;height:58px;margin-bottom:7px;border-radius:19px;display:grid;place-items:center;color:var(--acc);background:linear-gradient(180deg,#2c2b34,#1c1b21);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.hop .ic svg{width:27px;height:27px}.hop small{font-size:12.5px;line-height:1.25;color:var(--mu)}
+.hop .e{position:absolute;right:-8px;top:-8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--vio);color:#fff;box-shadow:0 0 0 3px #07060B}
+.hop .e svg{width:16px;height:16px;stroke-width:3}
+.hop[data-h=bad] .ic{color:var(--am);box-shadow:inset 0 0 0 2px var(--am)}.hop[data-h=bad] small{color:var(--am)}.hop[data-h=bad] .e{background:var(--am);color:#1a1205}
+.hop[data-h=na] .ic{opacity:.5}.hop[data-h=na] b{color:var(--mu)}.hop[data-h=na] .e{display:none}
+.wire{flex:1;height:3px;margin:28px -10px 0;border-radius:2px;background:var(--acc)}
+.wire[data-w=cut]{background:repeating-linear-gradient(90deg,var(--am) 0 5px,transparent 5px 11px)}.wire[data-w=na]{background:#33313d}
+.busy .wire{background:linear-gradient(90deg,transparent,var(--acc),transparent) 0 0/200% 100%;animation:run .8s linear infinite}
+@keyframes run{from{background-position:100% 0}to{background-position:-100% 0}}
+.busy .hop[data-h=bad] .ic{color:var(--acc);box-shadow:inset 0 0 0 2px rgba(169,116,255,.5)}.busy .hop[data-h=bad] small{color:var(--mu)}.busy .hop[data-h=bad] .e{display:none}
+.tip{width:100%;margin-top:clamp(14px,2.6cqh,24px);border-radius:20px;padding:14px 16px;text-align:left;font-size:14.5px;background:#131218;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.tip b{display:block;margin-bottom:3px}.tip span{color:var(--mu)}
+.stat{display:flex;align-items:center;justify-content:center;gap:9px;padding:10px 0 14px;color:var(--mu);font-size:13.5px;font-weight:600}
+.stat i{width:7px;height:7px;border-radius:50%;background:var(--acc);animation:fl .9s ease-in-out infinite alternate}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .btn{font-size:14.5px}
+.nopi .two{display:none}
 
 .ctl{display:flex;flex-direction:column;gap:clamp(12px,2.3cqh,22px);transition:opacity .3s}
 /* Ring exakt mittig, vier runde Tasten in den Ecken daneben */
@@ -264,6 +289,9 @@ button.dev:active{transform:scale(.98)}
   <symbol id="tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20.5h8"/></symbol>
   <symbol id="tvoff" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20.5h8M9.5 8.5l5 5M14.5 8.5l-5 5"/></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></symbol>
+  <symbol id="excl" viewBox="0 0 24 24"><path d="M12 5v9M12 18.5v.01"/></symbol>
+  <symbol id="handy" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="pi" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h4v4H7zM15 10h2.5M15 14h2.5"/></symbol>
   <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="redo" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 5v6h-6"/></symbol>
 </svg>
@@ -305,10 +333,6 @@ button.dev:active{transform:scale(.98)}
       <nav class="apps" id="apps" aria-label="Apps und Eingänge">
         <button class="key srcb" id="srcb" data-open="lib" aria-label="Eingänge"><svg><use href="#hdmi"/></svg>Eingänge</button>
       </nav>
-      <div class="lostcard" role="alert">
-        <div style="display:block"><h2>Verbindung verloren</h2><p>Der Fernseher antwortet nicht. Ist er noch an und im WLAN?</p></div>
-        <div><button class="btn" id="recon" style="flex:1.2">Neu verbinden</button><button class="btn sec" data-search style="flex:1;height:56px">Neu suchen</button></div>
-      </div>
     </div>
 
     <div class="ctl" id="ctl">
@@ -335,6 +359,30 @@ button.dev:active{transform:scale(.98)}
         <button class="key" aria-label="Wiedergabe/Pause" data-k="Wiedergabe/Pause"><svg><use href="#play"/></svg></button>
         <button class="key" aria-label="Vorspulen" data-k="Vorspulen"><svg><use href="#ff"/></svg></button>
       </div>
+    </div>
+  </section>
+
+  <!-- Keine Verbindung -->
+  <section class="full" id="full" aria-label="Keine Verbindung">
+    <div class="up">
+      <svg class="sig" viewBox="0 0 244 190" aria-hidden="true">
+        <path class="arc a3" d="M76 20q46-36 92 0"/><path class="arc a2" d="M92 36q30-23 60 0"/><path class="arc a1" d="M108 52q14-10 28 0"/>
+        <rect class="scr" x="36" y="68" width="172" height="94" rx="5"/><path class="tv" d="M92 178h60M30 62h184v106H30z"/><path class="no" d="M108 101l28 28M136 101l-28 28"/>
+      </svg>
+      <div role="alert"><h1 id="why"></h1></div>
+      <div class="line">
+        <div class="hop" id="hopme" data-h="ok"><span class="ic"><svg><use href="#handy"/></svg><span class="e"><svg><use href="#check"/></svg></span></span><b>Handy</b><small>Verbunden</small></div>
+        <i class="wire" id="wire1"></i>
+        <div class="hop" id="hoppi" data-h="ok"><span class="ic"><svg><use href="#pi"/></svg><span class="e"><svg><use href="#check"/></svg></span></span><b>Raspi</b><small>Verbunden</small></div>
+        <i class="wire" id="wire2"></i>
+        <div class="hop" id="hoptv" data-h="ok"><span class="ic"><svg><use href="#tv"/></svg><span class="e"><svg><use href="#check"/></svg></span></span><b>Fernseher</b><small>Verbunden</small></div>
+      </div>
+      <div class="tip"><b id="tip1"></b><span id="tip2"></span></div>
+    </div>
+    <div class="stat"><i></i><span id="trying"></span></div>
+    <div class="acts">
+      <button class="btn" id="recon">Neu verbinden</button>
+      <div class="two"><button class="btn sec" id="wake"><svg><use href="#power"/></svg>Einschalten</button><button class="btn sec" data-search>Anderer Fernseher</button></div>
     </div>
   </section>
 
@@ -465,16 +513,31 @@ const REPEAT=["Hoch","Runter","Links","Rechts","Lauter","Leiser","Löschen"];
 const VOLUME=["Lauter","Leiser"];
 const $=id=>document.getElementById(id),phone=$("phone"),txt=$("txt"),ip=$("ip"),setup=$("setup"),remote=$("remote"),splash=$("splash");
 const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
-let tv=null,on=true,app=null,lost=false,busy=false,openEl=null,opener=null,run=0,queue=[],sending=false,fixedUntil=0,misses=0,play="",playUntil=0,onUntil=0;
+let tv=null,on=true,app=null,lost=false,busy=false,openEl=null,opener=null,run=0,queue=[],sending=false,fixedUntil=0,misses=0,play="",playUntil=0,onUntil=0,slow=false,helper=true;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Helfer ---------- */
-async function api(path,body){
-  const r=await fetch("/api/"+path,body?{method:"POST",headers:{"Content-Type":"application/json","X-Remote-TV":"1"},body:JSON.stringify(body)}:{});
+/* helper merkt sich, ob der Raspi antwortet. Meldet er selbst einen Fehler, liegt es am Fernseher. */
+async function api(path,body,signal){
+  let r;
+  try{r=await fetch("/api/"+path,body?{method:"POST",headers:{"Content-Type":"application/json","X-Remote-TV":"1"},body:JSON.stringify(body)}:{signal})}
+  catch(e){helper=false;throw e}
+  helper=true;
   if(!r.ok)throw Object.assign(new Error(path),{blocked:r.status==403});
   return r.json();
 }
-const status=a=>api("tv?ip="+encodeURIComponent(a)).catch(()=>null);
+const status=(a,signal)=>api("tv?ip="+encodeURIComponent(a),null,signal).catch(()=>null);
+/* Ist der Raspi stromlos, wartet der Browser sonst sehr lange auf ihn. */
+async function ping(){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),2500);
+  try{await fetch("/manifest.webmanifest",{cache:"no-store",signal:c.signal});helper=true}catch{helper=false}
+  clearTimeout(t);return helper;
+}
+/* Dauert die Antwort lange, erst nur „Stockt kurz“ zeigen und nachsehen, ob der Raspi noch da ist. */
+function check(a){return new Promise(done=>{
+  const c=new AbortController(),t=setTimeout(async()=>{stall(true);if(!await ping()){c.abort();done(null)}},1200);
+  status(a,c.signal).then(s=>{clearTimeout(t);stall(!s);done(s)});
+})}
 const discover=()=>api("discover").catch(()=>[]);
 const load=()=>{try{return JSON.parse(localStorage.tv)}catch{return null}};
 const save=()=>{try{localStorage.tv=JSON.stringify(tv)}catch{}};
@@ -490,19 +553,30 @@ let picturesOf="";
 function pictures(){if(picturesOf==tv.ip)return;picturesOf=tv.ip;document.querySelectorAll("[data-id]").forEach(b=>{
     const i=new Image();i.alt="";i.onload=()=>b.querySelector(".pic").replaceChildren(i);i.src=`/api/icon?ip=${tv.ip}&id=${b.dataset.id}`})}
 const PLAY={play:"läuft",pause:"pausiert",buffer:"lädt",startup:"lädt"};
+function rest(){return lost?"":slow&&on?"Stockt kurz":"Verbunden"}
+function stall(x){if(slow==x)return;const was=rest();slow=x;if(["",was].includes($("sent").textContent))$("sent").textContent=rest();show()}
 /* Zeigt kurz den gesendeten Befehl. Die Rückkehr zu „Verbunden“ wird nicht vorgelesen. */
-function say(t){const s=$("sent");s.ariaLive="polite";s.textContent=t;clearTimeout(s.t);s.t=setTimeout(()=>{s.ariaLive="off";if(!lost)s.textContent="Verbunden"},1200);s.classList.remove("flash");void s.offsetWidth;s.classList.add("flash")}
+function say(t){const s=$("sent");s.ariaLive="polite";s.textContent=t;clearTimeout(s.t);s.t=setTimeout(()=>{s.ariaLive="off";s.textContent=rest()},1200);s.classList.remove("flash");void s.offsetWidth;s.classList.add("flash")}
 function show(){
   $("dn").textContent=tv?tv.name:"";
   $("now").textContent=lost?"Keine Verbindung":!on?"Fernseher aus":app||"Startseite";$("state").textContent=on&&!lost&&app?PLAY[play]||"geöffnet":"";
   $("devst").textContent=lost?"Getrennt":"Verbunden";
   if(tv){$("devname").textContent=tv.name;$("devsub").textContent=sub(tv);$("devip").textContent=tv.ip}
   if(lost)$("sent").textContent="";
-  phone.classList.toggle("off",!on);phone.classList.toggle("lost",lost);$("ctl").inert=lost;
-  $("pw").disabled=busy;$("recon").disabled=$("recheck").disabled=$("ipgo").disabled=busy;
+  phone.classList.toggle("off",!on);phone.classList.toggle("lost",lost);phone.classList.toggle("busy",busy);phone.classList.toggle("slow",slow&&on&&!lost);remote.inert=lost||!inRemote();if(lost)trouble();
+  $("pw").disabled=$("wake").disabled=busy;$("recon").disabled=$("recheck").disabled=$("ipgo").disabled=busy;
   $("recon").textContent=busy?"Verbinde …":"Neu verbinden";$("recheck").textContent=busy?"Prüfe …":"Nochmal prüfen";$("ipgo").textContent=busy?"Verbinde …":"Verbinden";
   document.querySelectorAll("[data-app]").forEach(a=>{const x=on&&!lost&&a.dataset.app==app;a.classList.toggle("on",x);a.setAttribute("aria-pressed",x)});
   $("srcb").classList.toggle("on",on&&!lost&&INPUTS.some(i=>i[1]==app));
+}
+function trouble(){
+  const t=helper?["Kein Signal vom Fernseher","Prüf den Fernseher","Ist er ganz aus, hilft „Einschalten“. Sonst ist oft nur kurz sein WLAN weg."]
+    :["Der Raspi antwortet nicht","Prüf Handy und Raspi","Ist dein Handy im WLAN von zu Hause? Hat der Raspi Strom?"];
+  phone.classList.toggle("nopi",!helper);if($("why").textContent!=t[0])$("why").textContent=t[0];$("tip1").textContent=t[1];$("tip2").textContent=t[2];
+  const hop=(id,h,x)=>{const e=$(id);e.dataset.h=h;e.querySelector("small").textContent=h=="bad"&&busy?"Suche …":x;e.querySelector(".e use").setAttribute("href",h=="ok"?"#check":"#excl")};
+  hop("hoppi",helper?"ok":"bad",helper?"Verbunden":"Antwortet nicht");hop("hoptv",helper?"bad":"na",helper?"Antwortet nicht":"Unbekannt");
+  $("wire1").dataset.w=helper?"ok":"cut";$("wire2").dataset.w=helper?"cut":"na";
+  $("trying").textContent=busy?"Verbinde …":"Die App versucht es von selbst weiter";
 }
 function hit(b){b.classList.add("hit");phone.classList.add("pulse");clearTimeout(b.t);b.t=setTimeout(()=>{b.classList.remove("hit");phone.classList.remove("pulse")},160)}
 function panel(id){
@@ -559,6 +633,7 @@ function refresh(s){
 }
 async function reconnect(){
   const me=++run;busy=true;show();
+  if(!await ping()){if(me!=run)return;busy=false;lost=true;return show()}
   /* Der Router vergibt manchmal eine neue Adresse, dann hilft die Suche nach demselben Gerät. */
   const first=status(tv.ip);let s=await Promise.race([first,wait(800)]),again;
   if(!s){again=(await discover()).find(t=>t.mac&&t.mac==tv.mac);s=await(!again?first:again.asleep?null:status(again.ip))}
@@ -630,8 +705,11 @@ async function poll(){
 }
 async function update(){
   if(document.hidden||!tv||!inRemote()||busy)return;
-  const me=run,s=await status(tv.ip);if(me!=run||!inRemote()||busy)return;
-  if(s){misses=0;refresh(s)}else if(++misses>1&&on){lost=true;show()}
+  const me=run,had=helper,s=await check(tv.ip);if(me!=run||!inRemote()||busy)return;
+  if(s){misses=0;refresh(s)}
+  else if(++misses>1&&(on||!helper)){lost=true;show()}
+  /* Der Raspi ist zurück, der Fernseher war aus und ist es noch. */
+  else if(!on&&lost&&helper&&!had){lost=false;show()}
 }
 pollTimer=setTimeout(poll,1000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)soon()});
@@ -658,6 +736,7 @@ document.addEventListener("click",e=>{
   if("close" in b.dataset)return panel(null);
   if(b.id=="recheck")return recheck();
   if(b.id=="recon")return reconnect();
+  if(b.id=="wake")return powerOn();
   if(b.id=="ipgo")return address();
   if(b.id=="go")return type();
   /* detail 0: Tastatur oder Vorlesefunktion, da gab es keine Berührung. */

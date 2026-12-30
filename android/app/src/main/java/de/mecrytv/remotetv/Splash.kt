@@ -43,10 +43,10 @@ private val Draw = CubicBezierEasing(.5f, 0f, .2f, 1f)
 private val Rise = CubicBezierEasing(.2f, .8f, .2f, 1f)
 private val Pop = CubicBezierEasing(.2f, 1.6f, .4f, 1f)
 
-private val Frame = svgPath("M30 62h184v106H30z")
-private val Stand = svgPath("M92 178h60")
+internal val TvFrame = svgPath("M30 62h184v106H30z")
+internal val TvStand = svgPath("M92 178h60")
 private val Triangle = svgPath("M108 92l34 21-34 21z")
-private val Waves = listOf(svgPath("M108 52q14 -10 28 0"), svgPath("M92 36q30 -23 60 0"), svgPath("M76 20q46 -36 92 0"))
+internal val TvWaves = listOf(svgPath("M108 52q14 -10 28 0"), svgPath("M92 36q30 -23 60 0"), svgPath("M76 20q46 -36 92 0"))
 
 /** Startanimation: Der Fernseher zeichnet sich, geht an, die WLAN-Bögen laufen aus, dann kommt der Name. */
 @Composable
@@ -85,12 +85,12 @@ fun Splash(onEnd: () -> Unit) {
                 val drawn = at(0, 600, Draw)
                 if (drawn > 0) {
                     val line = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(580f * drawn, 700f)))
-                    drawPath(Frame, Color(0xFFDCD4EE), style = line)
-                    drawPath(Stand, Color(0xFFDCD4EE), at(380, 200), Stroke(5f, cap = StrokeCap.Round))
+                    drawPath(TvFrame, Color(0xFFDCD4EE), style = line)
+                    drawPath(TvStand, Color(0xFFDCD4EE), at(380, 200), Stroke(5f, cap = StrokeCap.Round))
                 }
                 val pop = at(600, 400, Pop)
                 scale(.4f + .6f * pop, Offset(122f, 113f)) { drawPath(Triangle, Color(0xFFEBE1FF), at(600, 200)) }
-                Waves.forEachIndexed { i, wave ->
+                TvWaves.forEachIndexed { i, wave ->
                     val p = at(720 + 140 * i, 340, Rise)
                     translate(top = 12f * (1 - p)) { drawPath(wave, Accent, p, Stroke(8f, cap = StrokeCap.Round)) }
                 }

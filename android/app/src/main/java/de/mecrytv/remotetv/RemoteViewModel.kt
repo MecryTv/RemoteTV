@@ -1,10 +1,13 @@
 package de.mecrytv.remotetv
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,6 +42,10 @@ data class UiState(
     val link: Link = Link.Idle,
     val isOn: Boolean = true,
     val isLost: Boolean = false,
+    /** Keine Verbindung, weil das Handy gar nicht im Netz des Fernsehers ist. */
+    val isAway: Boolean = false,
+    /** Der Fernseher lässt sich gerade Zeit. Die Tasten bleiben bedienbar. */
+    val isSlow: Boolean = false,
     val isBusy: Boolean = false,
     val app: String? = null,
     val play: String = "",
@@ -62,6 +69,7 @@ interface Actions {
     fun press(key: Key, isRepeat: Boolean = false)
     fun launch(app: TvApp)
     fun type(text: String)
+    fun openWifi()
 }
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application), Actions {
@@ -204,8 +212,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         when {
             info != null -> apply(info)
             isAsleep -> state = state.copy(isOn = false, isLost = false, app = null, play = "")
-            else -> state = state.copy(isLost = true)
+            else -> lose()
         }
+    }
+
+    private suspend fun lose() {
+        val ip = state.tv?.ip ?: return
+        val isAway = io { !isInSameNet(ip) } == true
+        state = state.copy(isLost = true, isAway = isAway, isSlow = false)
     }
 
     private suspend fun running(tv: Tv) = coroutineScope {
@@ -223,7 +237,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         val now = SystemClock.elapsedRealtime()
         val wasLost = state.isLost || state.sentCount == 0
         state = state.copy(
-            tv = info.tv, isLost = false,
+            tv = info.tv, isLost = false, isSlow = false,
             isOn = if (now < powerFixedUntil) state.isOn else info.isOn,
             app = if (now < appFixedUntil) state.app else app,
             play = if (now < playFixedUntil) state.play else play,
@@ -238,14 +252,22 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             if (withTimeoutOrNull(1000) { nudge.receive() } != null) delay(250)
             val tv = state.tv
             if (tv == null || state.screen != Screen.Remote || state.isBusy) continue
-            val info = io { roku.info(tv.ip) }
+            val info = coroutineScope {
+                val hint = launch {
+                    delay(1200)
+                    state = state.copy(isSlow = true)
+                }
+                io { roku.info(tv.ip) }.also { hint.cancel() }
+            }
             // Inzwischen kann gesucht oder gewechselt worden sein.
             if (state.screen != Screen.Remote || state.tv != tv) continue
             if (info != null) {
                 misses = 0
                 apply(info)
-            } else if (++misses >= 2 && state.isOn) {
-                state = state.copy(isLost = true)
+            } else if (++misses >= 2 && (state.isOn || state.isLost)) {
+                lose()
+            } else {
+                state = state.copy(isSlow = true)
             }
         }
     }
@@ -280,6 +302,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             delay(1000)
         }
         if (isUp) powerFixedUntil = SystemClock.elapsedRealtime() + 5000
+        if (!isUp) lose()
         state = state.copy(isBusy = false, isOn = isUp || state.isOn, isLost = !isUp)
     }
 
@@ -303,6 +326,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         state = state.copy(sheet = null).withSent("Text gesendet")
     }
 
+    override fun openWifi() {
+        try {
+            getApplication<Application>().startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            // Manche Geräte bieten die Seite nicht an, der Hinweis auf dem Bildschirm reicht dann.
+        }
+    }
+
     private fun enqueue(command: String) {
         pending++
         commands.trySend(command)
@@ -314,7 +345,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         if (io { roku.send(tv.ip, command) } != null) return
         // Abgelehnt oder nicht erreichbar? Die Geräteinfo verrät, was von beidem.
         val info = io { roku.info(tv.ip) }
-        if (info != null) apply(info) else if (state.isOn) state = state.copy(isLost = true)
+        if (info != null) apply(info) else if (state.isOn) lose()
     }
 
     /** Zeigt [text] kurz an, danach steht dort wieder „Verbunden“. */

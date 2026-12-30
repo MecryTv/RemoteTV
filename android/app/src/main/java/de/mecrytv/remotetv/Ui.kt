@@ -73,6 +73,7 @@ val Fg = Color(0xFFE7E2F3)
 val Muted = Color(0xFFA9A4BA)
 val Accent = Color(0xFFA974FF)
 val Violet = Color(0xFF7B2CFF)
+val Amber = Color(0xFFFFB454)
 val PowerRed = Color(0xFFFF5A66)
 val KeyFg = Color(0xFFD9D3E8)
 val CardBg = Color(0xFF131218)
@@ -126,6 +127,8 @@ enum class Icon(path: String) {
     Hdmi("M3 8h18v5l-3 3H6l-3-3zM8 11.5h8"),
     Tv("M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM8 20.5h8"),
     TvOff("M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM8 20.5h8M9.5 8.5l5 5M14.5 8.5l-5 5"),
+    Phone("M9.5 2.5h5a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1 -2.5 2.5h-5a2.5 2.5 0 0 1 -2.5 -2.5v-14a2.5 2.5 0 0 1 2.5 -2.5zM11 18.5h2"),
+    Alert("M12 5v9M12 18.5v.01"),
     Check("M5 12.5l4.5 4.5L19 7.5"),
     Redo("M20 11a8 8 0 1 0 -2.3 6.3M20 5v6h-6");
 

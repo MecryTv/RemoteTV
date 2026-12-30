@@ -27,6 +27,7 @@ class RemoteViewModelTest {
     private val posts = CopyOnWriteArrayList<String>()
     @Volatile private var mode = "enabled"
     @Volatile private var play = "play"
+    @Volatile private var lag = 0L
     private var server: HttpServer? = null
     private val app: Application get() = RuntimeEnvironment.getApplication()
 
@@ -34,6 +35,7 @@ class RemoteViewModelTest {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 8060), 0).apply {
             createContext("/") { x ->
                 val path = x.requestURI.rawPath
+                if (path == "/query/device-info") Thread.sleep(lag)
                 val isAllowed = x.requestMethod == "GET" || mode == "enabled"
                 if (x.requestMethod == "POST" && isAllowed) posts += path
                 val body = when (path) {
@@ -101,6 +103,32 @@ class RemoteViewModelTest {
         waitFor("wieder da") { !vm.state.isLost }
         vm.press(Key.Home)
         waitFor("Taste") { posts.contains("/keypress/Home") }
+    }
+
+    @Test fun `kurzer Aussetzer zeigt nur einen Hinweis, ein langer die Unterbrechung, danach geht es von selbst weiter`() {
+        val vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        val watch = CoroutineScope(Dispatchers.Main).launch { vm.watch() }
+        lag = 2000
+        waitFor("stockt") { vm.state.isSlow }
+        assertEquals(false, vm.state.isLost)
+        lag = 0
+        waitFor("wieder flüssig") { !vm.state.isSlow }
+        assertEquals(false, vm.state.isLost)
+        stopTv()
+        waitFor("verloren") { vm.state.isLost }
+        assertEquals(false, vm.state.isAway)
+        startTv()
+        waitFor("von selbst zurück") { !vm.state.isLost && !vm.state.isSlow }
+        watch.cancel()
+    }
+
+    @Test fun `im fremden Netz liegt es am Handy`() {
+        // 192.0.2.0/24 ist für Beispiele reserviert, dort ist nie ein Gerät.
+        app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("ip", "192.0.2.1").putString("mac", "02:00:00:00:00:01").commit()
+        val vm = RemoteViewModel(app)
+        waitFor("verloren") { vm.state.isLost }
+        assertTrue(vm.state.isAway)
     }
 
     @Test fun `Wiedergabe wird live angezeigt`() {

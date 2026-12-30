@@ -43,6 +43,7 @@ class ScreensTest {
         override fun press(key: Key, isRepeat: Boolean) { log += if (isRepeat) "repeat ${key.ecp}" else key.ecp }
         override fun launch(app: TvApp) { log += "launch ${app.id}" }
         override fun type(text: String) { log += "type $text" }
+        override fun openWifi() { log += "wifi" }
     }
     private val tv = Tv("192.168.0.82", "Sharp Roku TV", "50FJ2E", "50", "")
     private val remote = UiState(splash = false, screen = Screen.Remote, tv = tv, app = "YouTube", play = "play", sent = "Verbunden")
@@ -80,6 +81,9 @@ class ScreensTest {
             "leer" to UiState(splash = false, screen = Screen.Empty),
             "gesperrt" to UiState(splash = false, screen = Screen.Blocked, tv = tv),
             "verloren" to remote.copy(isLost = true),
+            "verloren-verbinde" to remote.copy(isLost = true, isBusy = true),
+            "verloren-wlan" to remote.copy(isLost = true, isAway = true),
+            "stockt" to remote.copy(isSlow = true),
             "pausiert" to remote.copy(play = "pause", sent = "Zurückspulen"),
             "aus" to remote.copy(isOn = false),
             "eingaenge" to remote.copy(sheet = Sheet.Inputs, app = "HDMI 2"),
@@ -94,7 +98,13 @@ class ScreensTest {
         }
     }
 
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun `kleines Handy`() { show(remote); shot("klein") }
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun `kleines Handy`() {
+        show(remote)
+        shot("klein")
+        state = remote.copy(isLost = true)
+        rule.mainClock.advanceTimeBy(1000)
+        shot("klein-verloren")
+    }
 
     @Test @Config(qualifiers = "w430dp-h932dp-xhdpi") fun `grosses Handy`() { show(remote); shot("gross") }
 
@@ -179,12 +189,21 @@ class ScreensTest {
         assertEquals(listOf("Select"), log)
     }
 
-    @Test fun `ohne Verbindung sind Tasten gesperrt`() {
+    @Test fun `ohne Verbindung gibt es keine Tasten, aber einen Weg zurueck`() {
         show(remote.copy(isLost = true))
-        listOf("OK", "Lauter", "Netflix starten").forEach(::click)
-        assertTrue("$log", log.isEmpty())
-        click("Neu verbinden")
-        assertEquals(listOf("reconnect"), log)
+        listOf("OK", "Lauter", "Netflix starten").forEach { rule.onNodeWithContentDescription(it).assertDoesNotExist() }
+        listOf("Neu verbinden", "Einschalten", "Anderer Fernseher").forEach(::click)
+        assertEquals(listOf("reconnect", "Power", "search"), log)
+        log.clear()
+        state = remote.copy(isLost = true, isAway = true)
+        rule.mainClock.advanceTimeBy(1000)
+        click("WLAN-Einstellungen öffnen")
+        assertEquals(listOf("wifi"), log)
+        state = remote.copy(isSlow = true)
+        rule.mainClock.advanceTimeBy(1000)
+        log.clear()
+        click("OK")
+        assertEquals(listOf("Select"), log)
     }
 
     @Test fun `Eingaenge Text und Adresse`() {

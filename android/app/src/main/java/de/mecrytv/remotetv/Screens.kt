@@ -95,9 +95,9 @@ fun App(state: UiState, actions: Actions) {
             Splash(actions::endSplash)
             return@Box
         }
-        Crossfade(state.screen, animationSpec = tween(150), label = "Ansicht") { screen ->
+        Crossfade(state.screen to state.isLost, animationSpec = tween(150), label = "Ansicht") { (screen, isLost) ->
             when (screen) {
-                Screen.Remote -> Remote(state, actions)
+                Screen.Remote -> if (isLost) LostScreen(state, actions) else Remote(state, actions)
                 Screen.Search -> SearchScreen(actions)
                 Screen.Found -> FoundScreen(state, actions)
                 Screen.Empty -> EmptyScreen(actions)
@@ -120,30 +120,26 @@ private fun Remote(state: UiState, actions: Actions) = BoxWithConstraints(Modifi
     ) {
         Header(state, actions)
         Spacer(Modifier.height(10.dp))
-        Box {
-            val isDim = !state.isOn || state.isLost
-            Column(Modifier.alpha(if (state.isLost) 0f else if (isDim) .45f else 1f), Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    APPS.take(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    APPS.drop(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
-                    val isActive = state.isOn && INPUTS.any { it.name == state.app }
-                    MetalKey(
-                        "Eingänge", { actions.open(Sheet.Inputs) }, Modifier.weight(1f).aspectRatio(4 / 3f),
-                        RoundedCornerShape(14.dp), if (isActive) Accent else KeyFg, isEnabled = !state.isLost,
-                    ) { tint ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Glyph(Icon.Hdmi, tint, size = 26.dp, stroke = 1.5f)
-                            Label("Eingänge", size = 13, weight = 600, color = tint)
-                        }
+        Column(Modifier.alpha(if (state.isOn) 1f else .45f), Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                APPS.take(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                APPS.drop(3).forEach { AppTile(it, state, actions, Modifier.weight(1f)) }
+                val isActive = state.isOn && INPUTS.any { it.name == state.app }
+                MetalKey(
+                    "Eingänge", { actions.open(Sheet.Inputs) }, Modifier.weight(1f).aspectRatio(4 / 3f),
+                    RoundedCornerShape(14.dp), if (isActive) Accent else KeyFg,
+                ) { tint ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Glyph(Icon.Hdmi, tint, size = 26.dp, stroke = 1.5f)
+                        Label("Eingänge", size = 13, weight = 600, color = tint)
                     }
                 }
             }
-            if (state.isLost) LostCard(state, actions, Modifier.matchParentSize())
         }
         Spacer(Modifier.height(10.dp))
-        Controls(ring, !state.isLost, actions)
+        Controls(ring, actions)
     }
 }
 
@@ -159,11 +155,8 @@ private fun Header(state: UiState, actions: Actions) = Row(
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val title = when {
-        state.isLost -> "Keine Verbindung"
-        !state.isOn -> "Fernseher aus"
-        else -> state.app ?: "Startseite"
-    }
+    val title = if (state.isOn) state.app ?: "Startseite" else "Fernseher aus"
+    val isSlow = state.isSlow && state.isOn
     Tappable("$title. Fernseher wechseln oder neu suchen", { actions.open(Sheet.Device) }, Modifier.weight(1f)) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = 80.dp).background(Color(0xFF050408), shape)
@@ -172,14 +165,14 @@ private fun Header(state: UiState, actions: Actions) = Row(
             Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(6.dp).background(if (state.isLost || !state.isOn) Color(0xFF4A4853) else Accent, CircleShape))
+                Box(Modifier.size(6.dp).background(if (!state.isOn) Color(0xFF4A4853) else if (isSlow) Amber else Accent, CircleShape))
                 Label(state.tv?.name.orEmpty().uppercase(), Modifier.weight(1f), 11, 700, Muted, .12f, maxLines = 1)
-                Label(if (state.isLost) "" else state.sent.uppercase(), Modifier.semantics { if (state.sent != CONNECTED) liveRegion = LiveRegionMode.Polite }, 11, 700, Accent, .08f, maxLines = 1)
+                Label((if (isSlow && state.sent == CONNECTED) "Stockt kurz" else state.sent).uppercase(), Modifier.semantics { if (state.sent != CONNECTED) liveRegion = LiveRegionMode.Polite }, 11, 700, if (isSlow) Amber else Accent, .08f, maxLines = 1)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Label(title, Modifier.weight(1f, fill = false), 23, 700, if (state.isOn || state.isLost) Fg else Muted, -.01f, maxLines = 1)
-                    if (state.isOn && !state.isLost && state.app != null) Label(playLabel(state.play), size = 13, color = Muted)
+                    Label(title, Modifier.weight(1f, fill = false), 23, 700, if (state.isOn) Fg else Muted, -.01f, maxLines = 1)
+                    if (state.isOn && state.app != null) Label(playLabel(state.play), size = 13, color = Muted)
                 }
                 Glyph(Icon.Chevron, Muted, size = 18.dp, turn = 90f)
             }
@@ -193,7 +186,7 @@ private fun Header(state: UiState, actions: Actions) = Row(
 @Composable
 private fun AppTile(app: TvApp, state: UiState, actions: Actions, modifier: Modifier) {
     val isActive = state.isOn && state.app == app.name
-    Tappable("${app.name} starten", { actions.launch(app) }, modifier.semantics { selected = isActive }, !state.isLost) { isPressed ->
+    Tappable("${app.name} starten", { actions.launch(app) }, modifier.semantics { selected = isActive }) { isPressed ->
         val shape = RoundedCornerShape(14.dp)
         Box(
             Modifier.fillMaxWidth().aspectRatio(4 / 3f)
@@ -217,48 +210,32 @@ private fun TvImage(app: TvApp, image: ImageBitmap?, light: Float, fallback: @Co
 }
 
 @Composable
-private fun LostCard(state: UiState, actions: Actions, modifier: Modifier) = Column(
-    modifier.background(CardBg, RoundedCornerShape(20.dp)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(20.dp))
-        .padding(16.dp).semantics { liveRegion = LiveRegionMode.Assertive },
-    Arrangement.SpaceBetween,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Label("Verbindung verloren", size = 18, weight = 700)
-        Label("Der Fernseher antwortet nicht. Ist er noch an und im WLAN?", size = 14, color = Muted)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionButton(if (state.isBusy) "Verbinde …" else "Neu verbinden", actions::reconnect, Modifier.weight(1.2f), isEnabled = !state.isBusy)
-        ActionButton("Neu suchen", actions::search, Modifier.weight(1f), isPrimary = false)
-    }
-}
-
-@Composable
-private fun Controls(ring: Dp, isEnabled: Boolean, actions: Actions) {
+private fun Controls(ring: Dp, actions: Actions) {
     @Composable
     fun Round(key: Key, icon: Icon, modifier: Modifier) =
-        MetalKey(key.label, { actions.press(key) }, modifier.size(56.dp), isEnabled = isEnabled, isInstant = true) { Glyph(icon, it) }
+        MetalKey(key.label, { actions.press(key) }, modifier.size(56.dp), isInstant = true) { Glyph(icon, it) }
 
-    Column(Modifier.alpha(if (isEnabled) 1f else .32f), Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Box(Modifier.fillMaxWidth().height(ring)) {
-            Dpad(ring, isEnabled, actions, Modifier.align(Alignment.Center))
+            Dpad(ring, actions, Modifier.align(Alignment.Center))
             Round(Key.Back, Icon.Back, Modifier.align(Alignment.TopStart))
             Round(Key.Home, Icon.Home, Modifier.align(Alignment.TopEnd))
             Round(Key.Options, Icon.Star, Modifier.align(Alignment.BottomStart))
-            MetalKey("Text eingeben", { actions.open(Sheet.Text) }, Modifier.align(Alignment.BottomEnd).size(56.dp), isEnabled = isEnabled) {
+            MetalKey("Text eingeben", { actions.open(Sheet.Text) }, Modifier.align(Alignment.BottomEnd).size(56.dp)) {
                 Glyph(Icon.Keyboard, it)
             }
         }
-        VolumeBar(isEnabled, actions)
+        VolumeBar(actions)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(Triple(Key.Rewind, Icon.Rewind, 1f), Triple(Key.Play, Icon.Play, 1.5f), Triple(Key.Forward, Icon.Forward, 1f)).forEach { (key, icon, share) ->
-                MetalKey(key.label, { actions.press(key) }, Modifier.weight(share).height(58.dp), isEnabled = isEnabled, isInstant = true) { Glyph(icon, it) }
+                MetalKey(key.label, { actions.press(key) }, Modifier.weight(share).height(58.dp), isInstant = true) { Glyph(icon, it) }
             }
         }
     }
 }
 
 @Composable
-private fun Dpad(size: Dp, isEnabled: Boolean, actions: Actions, modifier: Modifier) = Box(
+private fun Dpad(size: Dp, actions: Actions, modifier: Modifier) = Box(
     modifier.size(size).shadow(16.dp, CircleShape)
         .background(
             Brush.sweepGradient(
@@ -270,7 +247,7 @@ private fun Dpad(size: Dp, isEnabled: Boolean, actions: Actions, modifier: Modif
 ) {
     @Composable
     fun Direction(key: Key, turn: Float, align: Alignment, modifier: Modifier) =
-        Tappable(key.label, { actions.press(key) }, modifier.align(align), isEnabled, { actions.press(key, isRepeat = true) }) { isPressed ->
+        Tappable(key.label, { actions.press(key) }, modifier.align(align), onRepeat = { actions.press(key, isRepeat = true) }) { isPressed ->
             if (isPressed) Canvas(Modifier.fillMaxSize()) {
                 drawCircle(Brush.radialGradient(listOf(Accent.copy(alpha = .22f), Color.Transparent), radius = this.size.minDimension * .8f), this.size.minDimension * .8f)
             }
@@ -283,7 +260,7 @@ private fun Dpad(size: Dp, isEnabled: Boolean, actions: Actions, modifier: Modif
     Direction(Key.Down, 180f, Alignment.BottomCenter, Modifier.size(long, short))
     Direction(Key.Left, -90f, Alignment.CenterStart, Modifier.size(short, long))
     Direction(Key.Right, 90f, Alignment.CenterEnd, Modifier.size(short, long))
-    Tappable("OK", { actions.press(Key.Ok) }, Modifier.align(Alignment.Center).size(size * .41f), isEnabled, isInstant = true) { isPressed ->
+    Tappable("OK", { actions.press(Key.Ok) }, Modifier.align(Alignment.Center).size(size * .41f), isInstant = true) { isPressed ->
         Box(
             Modifier.fillMaxSize().background(Color(0xFF0B0A0F), CircleShape).padding(5.dp)
                 .graphicsLayer { val s = if (isPressed) .96f else 1f; scaleX = s; scaleY = s }
@@ -295,12 +272,12 @@ private fun Dpad(size: Dp, isEnabled: Boolean, actions: Actions, modifier: Modif
 }
 
 @Composable
-private fun VolumeBar(isEnabled: Boolean, actions: Actions) = Row(
+private fun VolumeBar(actions: Actions) = Row(
     Modifier.fillMaxWidth().height(62.dp).shadow(9.dp, CircleShape).background(KeyBrush, CircleShape).border(1.dp, KeyEdge, CircleShape).clip(CircleShape),
 ) {
     @Composable
     fun Part(key: Key, modifier: Modifier, canRepeat: Boolean, content: @Composable (Color) -> Unit) = Tappable(
-        key.label, { actions.press(key) }, modifier.fillMaxHeight(), isEnabled, if (canRepeat) ({ actions.press(key, isRepeat = true) }) else null, isInstant = true,
+        key.label, { actions.press(key) }, modifier.fillMaxHeight(), onRepeat = if (canRepeat) ({ actions.press(key, isRepeat = true) }) else null, isInstant = true,
         // Der Fernseher braucht 250 ms je Tastendruck. Schneller gesendete stauen sich dort und laufen nach dem Loslassen weiter.
         repeatAfter = 500, repeatEvery = 250,
     ) { isPressed ->
@@ -324,7 +301,7 @@ private fun VolumeBar(isEnabled: Boolean, actions: Actions) = Row(
 
 /** Inhalt oben (scrollt bei Bedarf), Knöpfe unten. */
 @Composable
-private fun SetupFrame(buttons: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) =
+internal fun SetupFrame(buttons: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(22.dp, 12.dp)) {
         BoxWithConstraints(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = min(maxHeight * .08f, 64.dp)), content = content)
