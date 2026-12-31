@@ -340,7 +340,8 @@ def replace_files(names, new, old):
 def restart():
     """Startet den Helfer im selben Prozess neu, so bemerkt ein Dienst wie systemd davon nichts."""
     time.sleep(1)  # Erst geht die Antwort ans Handy raus.
-    os.execv(sys.executable, [sys.executable, *sys.argv])
+    # Die Argumente stammen vom Start des Helfers, nichts davon kommt aus dem Netz.
+    os.execv(sys.executable, [sys.executable, *sys.argv])  # nosemgrep: python.lang.security.audit.dangerous-os-exec-tainted-env-args.dangerous-os-exec-tainted-env-args
 
 
 class Handler(BaseHTTPRequestHandler):
