@@ -546,7 +546,7 @@ button.dev:active{transform:scale(.98)}
   <section class="sheet" id="text" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="tt" inert>
     <div class="grab"></div>
     <div class="sh"><h2 id="tt">Text eingeben</h2><button class="x" data-close aria-label="Texteingabe schließen"><svg><use href="#x"/></svg></button></div>
-    <p>Landet im offenen Suchfeld am Fernseher.</p>
+    <p>Zeigt deine letzte Eingabe. Senden ersetzt sie am Fernseher.</p>
     <div class="inp">
       <input id="txt" type="text" placeholder="z. B. Tatort" aria-label="Text für den Fernseher" autocomplete="off" enterkeyhint="send">
       <button class="key" aria-label="Zeichen löschen" data-k="Löschen"><svg><use href="#bksp"/></svg></button>
@@ -631,6 +631,9 @@ function check(a){return new Promise(done=>{
 const discover=()=>api("discover").catch(()=>[]);
 const load=()=>{try{return JSON.parse(localStorage.tv)}catch{return null}};
 const save=()=>{try{localStorage.tv=JSON.stringify(tv)}catch{}};
+/* Der Fernseher verrät nicht, was im Suchfeld steht. Deshalb merkt sich die Fernbedienung, was sie in welcher App geschrieben hat. */
+let typed={app:null,text:""};try{typed=JSON.parse(localStorage.typed)}catch{}
+const keep=text=>{typed={app,text};try{localStorage.typed=JSON.stringify(typed)}catch{}};
 const pick=({ip,name,model,size,mac})=>({ip,name,model,size,mac});
 const sub=t=>[t.model,t.size&&t.size+" Zoll"].filter(Boolean).join(" · ");
 
@@ -672,7 +675,8 @@ function hit(b){b.classList.add("hit");phone.classList.add("pulse");clearTimeout
 function panel(id){
   if(openEl){openEl.classList.remove("on");openEl.inert=true}else opener=document.activeElement;
   openEl=id?$(id):null;$("scrim").classList.toggle("on",!!openEl);
-  if(openEl){fail("");openEl.classList.add("on");openEl.inert=false;(openEl.querySelector("input")||openEl).focus({preventScroll:true})}
+  if(id=="text")txt.value=typed.text;
+  if(openEl){fail("");openEl.classList.add("on");openEl.inert=false;(openEl.querySelector("input")||openEl).focus({preventScroll:true});if(id=="text")txt.select()}
   else if(opener&&opener.isConnected)opener.focus({preventScroll:true});
 }
 function view(s){
@@ -715,6 +719,7 @@ async function enter(s,me,tvs){
 function take(s){
   const n=Date.now();if(n>onUntil)on=s.on;if(n>playUntil)play=s.play||"";
   if(n>fixedUntil){const k=s.app&&[...APPS,...INPUTS].find(a=>a[0]==s.app.id);app=k?k[1]:s.app?s.app.name:null}
+  if(typed.text&&typed.app!=app)keep("");
 }
 function refresh(s){
   if(JSON.stringify(pick(s))!=JSON.stringify(tv)){tv=pick(s);save()}
@@ -773,6 +778,7 @@ function press(b,again){
     if(play=="play"||play=="pause"){play=play=="play"?"pause":"play";playUntil=Date.now()+1500;show()}
   }else say(k);
   if(k=="Ein/Aus"){if(!on||lost)return powerOn();on=false;onUntil=Date.now()+5000;show()}
+  if(k=="Löschen"&&typed.text){const old=typed.text;keep([...old].slice(0,-1).join(""));if(txt.value==old)txt.value=typed.text}
   send("keypress/"+ECP[k]);
   if(VOLUME.includes(k)&&!again)send("keypress/"+ECP[k]);
 }
@@ -782,9 +788,11 @@ async function launch(b){
   if(openEl)panel(null);send("launch/"+b.dataset.id);
 }
 function type(){
-  if(!txt.value)return;
-  for(const c of txt.value)send("keypress/Lit_"+encodeURIComponent(c));
-  txt.value="";panel(null);say("Text gesendet");
+  const text=txt.value;if(!text&&!typed.text)return;
+  for(const c of typed.text)send("keypress/Backspace");
+  keep(text);
+  for(const c of text)send("keypress/Lit_"+encodeURIComponent(c));
+  panel(null);say(text?"Text gesendet":"Text gelöscht");
 }
 /* Fragt jede Sekunde nach, was am Fernseher läuft, und direkt nach jedem Befehl. */
 let pollTimer=0,polling=false,pollNext=1000;

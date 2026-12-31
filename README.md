@@ -9,7 +9,7 @@ Eigene Fernbedienung für einen Roku-Fernseher im Heimnetz: als Android-App und 
 - Steuerkreuz, OK, Zurück, Startseite, Optionen, Lautstärke, Stumm, Wiedergabe und Spulen
 - YouTube, Netflix, Prime Video, Disney Plus und WOW direkt starten
 - Zwischen den Eingängen wechseln (HDMI 1 bis 3 und Kabelfernsehen)
-- Text ins Suchfeld am Fernseher schreiben
+- Text ins Suchfeld am Fernseher schreiben, neuer Text ersetzt den vorigen
 - Fernseher ein- und ausschalten
 - Anzeigen, welche App läuft und ob gerade abgespielt oder pausiert wird
 - Hochkant und waagerecht bedienen, die Tasten ordnen sich passend an

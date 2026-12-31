@@ -52,6 +52,8 @@ data class UiState(
     val sent: String = "",
     val sentCount: Int = 0,
     val addressError: String = "",
+    /** Zuletzt an den Fernseher geschriebener Text. Er selbst verrät nicht, was im Suchfeld steht. */
+    val typed: String = "",
     val icons: Map<String, ImageBitmap> = emptyMap(),
 )
 
@@ -99,6 +101,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
                 nudge.trySend(Unit)
             }
         }
+        state = state.copy(typed = pref("typed"))
         val tv = lastTv()
         if (tv == null) search() else {
             state = state.copy(screen = Screen.Remote, tv = tv)
@@ -242,6 +245,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             app = if (now < appFixedUntil) state.app else app,
             play = if (now < playFixedUntil) state.play else play,
         )
+        if (state.typed.isNotEmpty() && prefs.getString("typedApp", null) != state.app) keepTyped("")
         if (wasLost) state = state.withSent(CONNECTED)
     }
 
@@ -284,6 +288,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         } else {
             state = state.withSent(key.label)
         }
+        if (key == Key.Delete && state.typed.isNotEmpty()) keepTyped(state.typed.run { substring(0, offsetByCodePoints(length, -1)) })
         if (key == Key.Power) powerFixedUntil = now + 5000
         if (key == Key.Power && (!state.isOn || state.isLost)) replaceJob { powerOn() } else enqueue("keypress/${key.ecp}")
         // Ein Tastendruck ist am Fernseher nur ein halber Lautstärkeschritt.
@@ -321,9 +326,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun type(text: String) {
-        if (text.isEmpty()) return
+        if (text.isEmpty() && state.typed.isEmpty()) return
+        repeat(textCommands(state.typed).size) { enqueue("keypress/${Key.Delete.ecp}") }
         textCommands(text).forEach(::enqueue)
-        state = state.copy(sheet = null).withSent("Text gesendet")
+        keepTyped(text)
+        state = state.copy(sheet = null).withSent(if (text.isEmpty()) "Text gelöscht" else "Text gesendet")
+    }
+
+    /** Gilt nur, solange dieselbe App läuft, siehe [apply]. */
+    private fun keepTyped(text: String) {
+        state = state.copy(typed = text)
+        prefs.edit().putString("typed", text).putString("typedApp", state.app).apply()
     }
 
     override fun openWifi() {

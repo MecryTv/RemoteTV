@@ -27,6 +27,7 @@ class RemoteViewModelTest {
     private val posts = CopyOnWriteArrayList<String>()
     @Volatile private var mode = "enabled"
     @Volatile private var play = "play"
+    @Volatile private var running = "<app id=\"12\" type=\"appl\">Netflix</app>"
     @Volatile private var lag = 0L
     private var server: HttpServer? = null
     private val app: Application get() = RuntimeEnvironment.getApplication()
@@ -40,7 +41,7 @@ class RemoteViewModelTest {
                 if (x.requestMethod == "POST" && isAllowed) posts += path
                 val body = when (path) {
                     "/query/device-info" -> "<vendor-name>SHARP</vendor-name><power-mode>PowerOn</power-mode><ecp-setting-mode>$mode</ecp-setting-mode>"
-                    "/query/active-app" -> "<active-app><app id=\"12\" type=\"appl\">Netflix</app></active-app>"
+                    "/query/active-app" -> "<active-app>$running</active-app>"
                     "/query/media-player" -> "<player state=\"$play\" error=\"false\"></player>"
                     else -> ""
                 }.toByteArray()
@@ -78,6 +79,34 @@ class RemoteViewModelTest {
         vm.press(Key.Ok)
         waitFor("gesendet") { posts.size == 9 }
         assertEquals("Tatort%201".let { listOf("T", "a", "t", "o", "r", "t", "%20", "1") }.map { "/keypress/Lit_$it" } + "/keypress/Select", posts.toList())
+    }
+
+    @Test fun `neuer Text ersetzt den alten, auch nach einem Neustart, aber nicht in einer anderen App`() {
+        var vm = RemoteViewModel(app)
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        fun typed(text: String, count: Int): String {
+            posts.clear()
+            vm.type(text)
+            waitFor("$text gesendet") { posts.size >= count }
+            return posts.joinToString("") { it.removePrefix("/keypress/").removePrefix("Lit_").replace("Backspace", "<") }
+        }
+        assertEquals("abc", typed("abc", 3))
+        assertEquals("<<<de", typed("de", 5))
+        vm.press(Key.Delete)
+        waitFor("gelöscht") { posts.size == 6 }
+        assertEquals("d", vm.state.typed)
+        vm = RemoteViewModel(app)
+        waitFor("neu verbunden") { vm.state.app == "Netflix" }
+        assertEquals("d", vm.state.typed)
+        assertEquals("<xy", typed("xy", 3))
+        running = "<app>Roku</app>"
+        vm.reconnect()
+        waitFor("Startseite") { vm.state.app != "Netflix" }
+        running = "<app id=\"12\" type=\"appl\">Netflix</app>"
+        vm.reconnect()
+        waitFor("wieder Netflix") { vm.state.app == "Netflix" }
+        assertEquals("z", typed("z", 1))
+        assertEquals("<", typed("", 1))
     }
 
     @Test fun `gesperrte Steuerung zeigt die Anleitung, danach geht es weiter`() {

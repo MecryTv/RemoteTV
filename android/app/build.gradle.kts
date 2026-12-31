@@ -12,8 +12,8 @@ android {
         minSdk = 26
         // Ab targetSdk 37 braucht jeder Zugriff ins WLAN die Laufzeitberechtigung ACCESS_LOCAL_NETWORK.
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
     }
     buildTypes {
         release {

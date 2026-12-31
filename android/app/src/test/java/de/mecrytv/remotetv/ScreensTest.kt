@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -236,6 +237,23 @@ class ScreensTest {
         log.clear()
         click("OK")
         assertEquals(listOf("Select"), log)
+    }
+
+    @Test fun `Textfeld zeigt den letzten Text und Lostippen ersetzt ihn`() {
+        show(remote.copy(sheet = Sheet.Text, typed = "Frozen"))
+        shot("text-gefuellt")
+        rule.onNode(hasSetTextAction()).assertTextEquals("Frozen")
+        state = state.copy(typed = "Froze")
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNode(hasSetTextAction()).assertTextEquals("Froze")
+        state = remote
+        rule.mainClock.advanceTimeBy(1000)
+        state = remote.copy(sheet = Sheet.Text, typed = "Frozen")
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onNode(hasSetTextAction()).performTextInput("Ashoka")
+        rule.mainClock.advanceTimeBy(200)
+        click("Senden")
+        assertEquals(listOf("type Ashoka"), log)
     }
 
     @Test fun `Eingaenge Text und Adresse`() {

@@ -83,8 +83,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -539,7 +541,7 @@ private fun Sheets(state: UiState, actions: Actions) {
             state.sheet != null, enter = slideInVertically(tween(200)) { it * from }, exit = slideOutVertically(tween(150)) { it * from },
         ) {
             when (last) {
-                Sheet.Text -> TextSheet(actions)
+                Sheet.Text -> TextSheet(state, actions)
                 Sheet.Inputs -> InputsSheet(state, actions)
                 Sheet.Device -> DeviceSheet(state, actions)
                 Sheet.Address -> AddressSheet(state, actions)
@@ -576,9 +578,12 @@ private fun Field(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // Vorhandener Text ist markiert, Lostippen ersetzt ihn.
+    var input by remember { mutableStateOf(TextFieldValue(value, TextRange(0, value.length))) }
     val shape = RoundedCornerShape(18.dp)
     BasicTextField(
-        value, onChange, modifier.focusRequester(focus).semantics { contentDescription = label; if (errorText.isNotEmpty()) error(errorText) },
+        if (input.text == value) input else TextFieldValue(value, TextRange(value.length)),
+        { input = it; if (it.text != value) onChange(it.text) }, modifier.focusRequester(focus).semantics { contentDescription = label; if (errorText.isNotEmpty()) error(errorText) },
         textStyle = labelStyle(17, 600, Fg), singleLine = true, cursorBrush = SolidColor(Accent),
         keyboardOptions = keyboard, keyboardActions = KeyboardActions { onDone() },
     ) { field ->
@@ -594,11 +599,17 @@ private fun Field(
 }
 
 @Composable
-private fun TextSheet(actions: Actions) = SheetFrame("Text eingeben", actions, isWide()) {
+private fun TextSheet(state: UiState, actions: Actions) = SheetFrame("Text eingeben", actions, isWide()) {
     val isWide = isWide()
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf(state.typed) }
+    var known by rememberSaveable { mutableStateOf(state.typed) }
+    // Die Löschtaste kürzt auch die Anzeige, solange hier noch nichts geändert ist.
+    LaunchedEffect(state.typed) {
+        if (text == known) text = state.typed
+        known = state.typed
+    }
     if (!isWide) {
-        Label("Landet im offenen Suchfeld am Fernseher.", size = 14, color = Muted)
+        Label("Zeigt deine letzte Eingabe. Senden ersetzt sie am Fernseher.", size = 14, color = Muted)
         Spacer(Modifier.height(14.dp))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
