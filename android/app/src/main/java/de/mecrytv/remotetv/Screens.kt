@@ -545,6 +545,7 @@ private fun Sheets(state: UiState, actions: Actions) {
                 Sheet.Inputs -> InputsSheet(state, actions)
                 Sheet.Device -> DeviceSheet(state, actions)
                 Sheet.Address -> AddressSheet(state, actions)
+                Sheet.Update -> UpdateSheet(state, actions)
                 null -> Unit
             }
         }
@@ -555,7 +556,7 @@ private fun Sheets(state: UiState, actions: Actions) {
 private val Sheet?.hasField get() = this == Sheet.Text || this == Sheet.Address
 
 @Composable
-private fun SheetFrame(title: String, actions: Actions, isTop: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetFrame(title: String?, actions: Actions, isTop: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val shape = if (isTop) RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp) else RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     Column(
         Modifier.widthIn(max = 640.dp).fillMaxWidth().background(Color(0xFF1B1A21), shape).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .1f), Color.Transparent)), shape)
@@ -564,7 +565,7 @@ private fun SheetFrame(title: String, actions: Actions, isTop: Boolean = false, 
             .verticalScroll(rememberScrollState()).padding(22.dp, if (isTop) 6.dp else 12.dp),
     ) {
         if (!isTop) Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).background(Color.White.copy(alpha = .2f), CircleShape))
-        Row(Modifier.padding(top = if (isTop) 0.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (title != null) Row(Modifier.padding(top = if (isTop) 0.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(title, Modifier.weight(1f).semantics { heading() }, 19, 700)
             Tappable("Schließen", { actions.open(null) }, Modifier.size(48.dp)) { Glyph(Icon.Close, Muted) }
         }
@@ -663,6 +664,7 @@ private fun DeviceSheet(state: UiState, actions: Actions) = SheetFrame("Dein Fer
     Label("Beim nächsten Start verbindet sich die App von selbst mit diesem Fernseher.", size = 14, color = Muted)
     Spacer(Modifier.height(14.dp))
     ActionButton("Anderen Fernseher suchen", actions::search, isPrimary = false, icon = Icon.Redo)
+    VersionRow(state, actions)
 }
 
 @Composable

@@ -130,6 +130,7 @@ enum class Icon(path: String) {
     Phone("M9.5 2.5h5a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1 -2.5 2.5h-5a2.5 2.5 0 0 1 -2.5 -2.5v-14a2.5 2.5 0 0 1 2.5 -2.5zM11 18.5h2"),
     Alert("M12 5v9M12 18.5v.01"),
     Check("M5 12.5l4.5 4.5L19 7.5"),
+    Download("M12 4v11M7 11l5 5 5-5M5 20h14"),
     Redo("M20 11a8 8 0 1 0 -2.3 6.3M20 5v6h-6");
 
     val path: Path by lazy { svgPath(path) }

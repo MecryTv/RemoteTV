@@ -334,6 +334,30 @@ button.dev:active{transform:scale(.98)}
   .splash svg.mark{width:min(230px,56cqh)}
 }
 
+/* ---------- Update ---------- */
+#upd .ver{display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-size:14px;color:var(--mu);font-variant-numeric:tabular-nums}
+#upd .ver b{color:var(--fg)}#upd .ver svg{width:16px;height:16px}
+#upd ul{list-style:none;margin:0 0 18px;display:grid;gap:11px;font-size:15px;line-height:1.4}
+#upd li{display:grid;grid-template-columns:18px 1fr;gap:12px;overflow-wrap:anywhere}#upd li svg{width:18px;height:18px;color:var(--acc);margin-top:2px}
+#upd .btn{width:100%}#upd .btn+.btn{margin-top:8px}
+#upd:not([data-s=info]) .uinfo,#upd[data-s=info] .urun{display:none}
+#upd .usay{display:grid;justify-items:center;text-align:center;padding:6px 0 4px}
+#upd .usay svg{width:148px;height:116px;overflow:visible;stroke-width:0}
+#upd h3{margin:14px 0 4px;font-size:19px;font-weight:700}#upd .usay p{max-width:290px;margin-bottom:18px}
+#upd .ua{stroke:#34313f;stroke-width:9}#upd .ua.full{stroke:var(--acc)}#upd .ua.now{stroke:var(--acc);animation:upwave 1s infinite alternate}
+@keyframes upwave{from{opacity:.25}}
+#upd .us{stroke:#6d6a7a;stroke-width:6}#upd .ui{stroke:#E7DBFF;stroke-width:9}#upd[data-s=done] .us{stroke:#E7DBFF}#upd[data-s=fail] .ui{stroke:var(--am)}
+.vr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0 2px;margin-top:14px;border-top:1px solid rgba(255,255,255,.08);font-size:14px;color:var(--mu)}
+.vr[hidden]{display:none}.vr b{display:block;color:var(--fg);font-size:15px}.vr button{height:44px;padding:0 16px;border-radius:14px;font-weight:700;font-size:14px;color:var(--fg);white-space:nowrap;box-shadow:inset 0 0 0 1px rgba(231,226,243,.18)}
+@media(orientation:landscape) and (max-height:500px){
+  #upd .grab{display:none}#upd{padding-top:18px}
+  #upd .ucols{display:grid;grid-template-columns:1fr 220px;gap:28px;align-items:end}
+  #upd .ucols ul{margin:0;align-self:start}#upd .ver{margin-top:2px}
+  #upd .usay{grid-template-columns:148px 1fr;column-gap:30px;justify-items:start;text-align:left;padding:14px 6px 10px}
+  #upd .usay svg{grid-row:1/3}#upd h3{margin:0;align-self:end}#upd .usay p{margin:6px 0 0;max-width:none}
+  #upd .urun .ubt{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin-top:12px}#upd .urun .btn+.btn{margin:0}
+  #upd .btn,#upd .btn.sec{height:50px}.vr{margin-top:12px;padding-top:10px}}
+
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.radar i{opacity:.35}.radar i:nth-child(2){inset:16%}.radar i:nth-child(3){inset:31%}}
 </style>
 </head>
@@ -568,6 +592,28 @@ button.dev:active{transform:scale(.98)}
     </div>
     <p>Beim nächsten Start verbindet sich die App von selbst mit diesem Fernseher.</p>
     <button class="btn sec" data-search><svg><use href="#redo"/></svg>Anderen Fernseher suchen</button>
+    <div class="vr" id="vr" hidden><span><b id="ver"></b><span id="verst" role="status"></span></span><button id="look">Nach Update suchen</button></div>
+  </section>
+  <section class="sheet" id="upd" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="ut" data-s="info" inert>
+    <div class="grab"></div>
+    <div class="uinfo">
+      <div class="sh"><h2 id="ut"></h2><button class="x" data-close aria-label="Update-Hinweis schließen"><svg><use href="#x"/></svg></button></div>
+      <div class="ver"><span id="uold"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><b id="unew"></b></div>
+      <div class="ucols"><ul id="unotes"></ul><div class="ubt">
+        <button class="btn" data-install><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Jetzt aktualisieren</button>
+        <button class="btn sec" data-close>Später</button>
+      </div></div>
+    </div>
+    <div class="urun">
+      <div class="usay">
+        <svg viewBox="0 0 244 190" aria-hidden="true">
+          <path class="ua" d="M108 52q14-10 28 0"/><path class="ua" d="M92 36q30-23 60 0"/><path class="ua" d="M76 20q46-36 92 0"/>
+          <path class="us" d="M92 178h60M30 62h184v106H30z"/><path class="ui" id="uicon"/>
+        </svg>
+        <h3 id="usaid" role="status"></h3><p id="uwhy"></p>
+      </div>
+      <div class="ubt"><button class="btn" id="uagain" data-install>Nochmal versuchen</button><button class="btn sec" id="uclose" data-close></button></div>
+    </div>
   </section>
   <section class="sheet" id="addr" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="at" inert>
     <div class="grab"></div>
@@ -673,6 +719,7 @@ function trouble(){
 }
 function hit(b){b.classList.add("hit");phone.classList.add("pulse");clearTimeout(b.t);b.t=setTimeout(()=>{b.classList.remove("hit");phone.classList.remove("pulse")},160)}
 function panel(id){
+  if(openEl==$("upd")&&openEl.dataset.s=="info")try{localStorage.later=today()}catch{}
   if(openEl){openEl.classList.remove("on");openEl.inert=true}else opener=document.activeElement;
   openEl=id?$(id):null;$("scrim").classList.toggle("on",!!openEl);
   if(id=="text")txt.value=typed.text;
@@ -724,7 +771,7 @@ function take(s){
 function refresh(s){
   if(JSON.stringify(pick(s))!=JSON.stringify(tv)){tv=pick(s);save()}
   if(!s.controllable){panel(null);$("lockname").textContent=tv.name+" ist gefunden. Stell das einmal um:";return view("gesperrt")}
-  if(lost)say("Verbunden");lost=false;take(s);pictures();show();
+  if(lost)say("Verbunden");lost=false;take(s);pictures();show();offer();
 }
 async function reconnect(){
   const me=++run;busy=true;show();
@@ -802,7 +849,7 @@ async function poll(){
   try{await update()}finally{polling=false;pollTimer=setTimeout(poll,pollNext)}
 }
 async function update(){
-  if(document.hidden||!tv||!inRemote()||busy)return;
+  if(document.hidden||!tv||!inRemote()||busy||installing)return;
   const me=run,had=helper,s=await check(tv.ip);if(me!=run||!inRemote()||busy)return;
   if(s){misses=0;refresh(s)}
   else if(++misses>1&&(on||!helper)){lost=true;show()}
@@ -810,7 +857,60 @@ async function update(){
   else if(!on&&lost&&helper&&!had){lost=false;show()}
 }
 pollTimer=setTimeout(poll,1000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)soon()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){soon();if(Date.now()-looked>6*36e5)lookUp()}});
+
+/* ---------- Update: Der Raspi fragt GitHub, tauscht seine Dateien und startet sich neu. ---------- */
+let news=null,looked=0,offered=false,installing=false;
+const today=()=>news.latest+" "+new Date().toDateString();
+async function lookUp(again){
+  looked=Date.now();offered=false;
+  try{news=await api(again?"update?neu=1":"update")}catch{news=null}
+  $("vr").hidden=!news;if(!news)return;
+  $("ver").textContent="Version "+news.version;
+  $("verst").textContent=news.isNew?`Version ${news.latest} ist da`:!again?"":news.latest?"Aktuell, eben geprüft":"GitHub ist nicht erreichbar";
+  if(again&&news.isNew)about();else offer();
+}
+/* Geht beim Öffnen einmal von selbst auf, nach „Später“ erst am nächsten Tag wieder. */
+function offer(){
+  if(offered||!news||!inRemote()||lost||busy||openEl||installing||splash.classList.contains("run"))return;
+  offered=true;
+  try{if(localStorage.updated==news.version){localStorage.removeItem("updated");return stage("done")}if(localStorage.later==today())return}catch{}
+  if(news.isNew)about();
+}
+function about(){
+  $("ut").textContent=`Version ${news.latest} ist da`;$("uold").textContent="Du hast "+news.version;$("unew").textContent=news.latest;
+  $("unotes").replaceChildren(...news.notes.map(n=>{const li=document.createElement("li");li.innerHTML='<svg aria-hidden="true"><use href="#check"/></svg><span></span>';li.lastChild.textContent=n;return li}));
+  $("upd").dataset.s="info";if(openEl!=$("upd"))panel("upd");
+}
+const STAGES={
+  load:[0,"M122 88v42M104 113l18 18 18-18","Update wird geladen","Der Raspi holt die neue Version von GitHub und prüft sie."],
+  restart:[2,"M122 88v42M104 113l18 18 18-18","Update wird eingespielt","Der Raspi startet neu. Die Fernbedienung ist gleich wieder da."],
+  done:[3,"M96 114l18 18 36-36","","Dein Fernseher ist weiter verbunden."],
+  fail:[-1,"M122 88v32M122 138v.1","Das Update hat nicht geklappt","Meist fehlt nur kurz das Internet. Die bisherige Version bleibt auf dem Raspi."]};
+function stage(s){
+  const [n,d,head,why]=STAGES[s],u=$("upd"),end=s=="done"||s=="fail";
+  u.dataset.s=s;$("uicon").setAttribute("d",d);$("usaid").textContent=head||`Version ${news.version} läuft`;$("uwhy").textContent=why;
+  u.querySelectorAll(".ua").forEach((a,i)=>a.setAttribute("class","ua "+(i<n?"full":i==n&&!end?"now":"")));
+  $("uagain").style.display=s=="fail"?"":"none";$("uclose").style.display=end?"":"none";$("uclose").textContent=s=="fail"?"Später":"Fertig";
+  if(openEl!=u)panel("upd");
+}
+async function install(){
+  if(installing)return;installing=true;const goal=news.latest;stage("load");
+  try{
+    await api("update",{version:goal});stage("restart");
+    for(let i=0;;i++){
+      await wait(500);if((await api("update").catch(()=>({}))).version==goal)break;
+      if(i>60)throw 0;
+    }
+    try{localStorage.updated=goal}catch{}
+    /* Sonst zeigt sw.js nach dem Neuladen erst noch die alte Seite. */
+    if(self.caches&&await caches.match("/"))await(await caches.open("app")).put("/",await fetch("/",{cache:"reload"}));
+    location.reload();
+  }catch{
+    installing=false;const swapped=$("upd").dataset.s=="restart";stage("fail");
+    if(swapped)$("uwhy").textContent="Der Raspi hat die neue Version, antwortet aber noch nicht. Warte kurz oder zieh einmal seinen Stecker.";
+  }
+}
 
 /* ---------- Bedienung ---------- */
 /* Tasten senden schon beim Berühren, nicht erst beim Loslassen. Ein/Aus bleibt beim Loslassen, damit nichts aus Versehen ausgeht. */
@@ -837,6 +937,8 @@ document.addEventListener("click",e=>{
   if(b.id=="wake")return powerOn();
   if(b.id=="ipgo")return address();
   if(b.id=="go")return type();
+  if(b.id=="look"){$("verst").textContent="Suche …";return lookUp(true)}
+  if("install" in b.dataset)return install();
   /* detail 0: Tastatur oder Vorlesefunktion, da gab es keine Berührung. */
   if(b.dataset.k){if(!e.detail||fired!=b)press(b);fired=null}
   if(b.dataset.app)launch(b);
@@ -858,10 +960,10 @@ async function renew(){
     await(await caches.open("app")).put("/",copy);location.reload();
   }catch{}
 }
-function endSplash(){splash.classList.remove("run")}
+function endSplash(){splash.classList.remove("run");offer()}
 build();tv=load();
 if(tv&&tv.ip){view("fern");pictures();reconnect()}else search();
-renew();
+renew();lookUp();
 splash.classList.add("run");splash.getAnimations({subtree:true}).forEach(a=>a.playbackRate=1.7);setTimeout(endSplash,calm?500:1200);
 $("fail").remove();
 </script>

@@ -14,6 +14,7 @@ Eigene Fernbedienung für einen Roku-Fernseher im Heimnetz: als Android-App und 
 - Anzeigen, welche App läuft und ob gerade abgespielt oder pausiert wird
 - Hochkant und waagerecht bedienen, die Tasten ordnen sich passend an
 - Fernseher im WLAN suchen und sich beim nächsten Start selbst verbinden
+- Neue Versionen melden und auf Wunsch gleich einspielen
 
 Entwickelt und getestet mit einem Sharp Roku TV (50FJ2E, Roku OS 16). Die Namen der Eingänge und die Auswahl der Apps stehen fest im Code: in `Roku.kt` für Android und in `index.html` für die Web-App.
 
@@ -53,6 +54,15 @@ Das Zertifikat gilt nur für diese eine Adresse und 825 Tage. Danach oder bei ei
 
 > **Nicht ins Internet freigeben.** Wer die Seite im Heimnetz öffnen kann, kann den Fernseher bedienen. Eine Anmeldung gibt es nicht.
 
+## Updates
+
+Beim Öffnen sehen beide Apps nach, ob es hier ein neueres [Release](../../releases/latest) gibt, und bieten es an. Eingespielt wird erst nach einem Tipp auf „Jetzt aktualisieren“. „Später“ schiebt den Hinweis auf den nächsten Tag. Von Hand geht es über das Feld mit dem Namen des Fernsehers und „Nach Update suchen“.
+
+- **Android:** Die App lädt die APK und vergleicht sie mit der Prüfsumme von GitHub. Beim ersten Mal muss man erlauben, dass sie Apps installieren darf. Danach schließt sich die App, und man öffnet sie neu.
+- **Web-App:** Der Helfer lädt die Dateien aus `web/`, probiert den neuen Helfer aus, tauscht alles aus und startet sich neu. Klappt etwas nicht, bleiben die alten Dateien. Er braucht dafür Schreibrechte in seinem Ordner. Das Zertifikat und der gemerkte Fernseher bleiben, wie sie sind.
+
+Updates gibt es ab Version 1.9. Ältere Versionen müssen einmal von Hand ersetzt werden.
+
 ## Wenn es hakt
 
 | Problem | Abhilfe |
@@ -81,6 +91,10 @@ Tests für den Helfer:
 cd web
 python -m unittest test_server
 ```
+
+### Neue Version veröffentlichen
+
+Die Nummer steht in `android/app/build.gradle.kts` und in `web/server.py`. Das Release braucht das Tag `v<Version>` und die APK unter dem Namen `Remote-TV-<Version>.apk`. Die ersten vier Listenpunkte der Beschreibung zeigen die Apps als Neuerungen an.
 
 ## Aufbau
 

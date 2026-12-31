@@ -2,9 +2,14 @@ package de.mecrytv.remotetv
 
 import android.app.Application
 import android.content.Context
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
+import android.content.pm.PackageInstaller
+import android.content.Intent
 import android.os.Looper
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +34,7 @@ class RemoteViewModelTest {
     @Volatile private var play = "play"
     @Volatile private var running = "<app id=\"12\" type=\"appl\">Netflix</app>"
     @Volatile private var lag = 0L
+    private val github = ConcurrentHashMap<String, ByteArray>()
     private var server: HttpServer? = null
     private val app: Application get() = RuntimeEnvironment.getApplication()
 
@@ -39,7 +45,7 @@ class RemoteViewModelTest {
                 if (path == "/query/device-info") Thread.sleep(lag)
                 val isAllowed = x.requestMethod == "GET" || mode == "enabled"
                 if (x.requestMethod == "POST" && isAllowed) posts += path
-                val body = when (path) {
+                val body = if ("/releases/" in path) github[path.substringAfter("/releases/")] ?: ByteArray(0) else when (path) {
                     "/query/device-info" -> "<vendor-name>SHARP</vendor-name><power-mode>PowerOn</power-mode><ecp-setting-mode>$mode</ecp-setting-mode>"
                     "/query/active-app" -> "<active-app>$running</active-app>"
                     "/query/media-player" -> "<player state=\"$play\" error=\"false\"></player>"
@@ -52,6 +58,9 @@ class RemoteViewModelTest {
             start()
         }
     }
+
+    /** Der nachgestellte Fernseher spielt auch GitHub, ohne [release] gibt es dort nichts. */
+    private fun newModel() = RemoteViewModel(app, Updater("http://127.0.0.1:8060", "http://127.0.0.1:8060"))
 
     private fun stopTv() { server?.stop(0); server = null }
 
@@ -72,7 +81,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `verbindet sich beim Start mit dem letzten Fernseher und sendet Text in Reihenfolge`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         assertEquals(Screen.Remote, vm.state.screen)
         vm.type("Tatort 1")
@@ -82,7 +91,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `neuer Text ersetzt den alten, auch nach einem Neustart, aber nicht in einer anderen App`() {
-        var vm = RemoteViewModel(app)
+        var vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         fun typed(text: String, count: Int): String {
             posts.clear()
@@ -95,7 +104,7 @@ class RemoteViewModelTest {
         vm.press(Key.Delete)
         waitFor("gelöscht") { posts.size == 6 }
         assertEquals("d", vm.state.typed)
-        vm = RemoteViewModel(app)
+        vm = newModel()
         waitFor("neu verbunden") { vm.state.app == "Netflix" }
         assertEquals("d", vm.state.typed)
         assertEquals("<xy", typed("xy", 3))
@@ -111,7 +120,7 @@ class RemoteViewModelTest {
 
     @Test fun `gesperrte Steuerung zeigt die Anleitung, danach geht es weiter`() {
         mode = "limited"
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("gesperrt") { vm.state.screen == Screen.Blocked }
         vm.recheck()
         waitFor("geprüft") { !vm.state.isBusy }
@@ -122,7 +131,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `Abbruch wird erkannt und Neu verbinden hilft`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         stopTv()
         vm.press(Key.Home)
@@ -135,7 +144,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `kurzer Aussetzer zeigt nur einen Hinweis, ein langer die Unterbrechung, danach geht es von selbst weiter`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         val watch = CoroutineScope(Dispatchers.Main).launch { vm.watch() }
         lag = 2000
@@ -155,13 +164,13 @@ class RemoteViewModelTest {
     @Test fun `im fremden Netz liegt es am Handy`() {
         // 192.0.2.0/24 ist für Beispiele reserviert, dort ist nie ein Gerät.
         app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("ip", "192.0.2.1").putString("mac", "02:00:00:00:00:01").commit()
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verloren") { vm.state.isLost }
         assertTrue(vm.state.isAway)
     }
 
     @Test fun `Wiedergabe wird live angezeigt`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.play == "play" }
         val watch = CoroutineScope(Dispatchers.Main).launch { vm.watch() }
         play = "pause"
@@ -178,7 +187,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `jeder Klick auf die Lautstaerke ist ein ganzer Schritt, Halten staut nichts an`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         repeat(5) { vm.press(Key.VolumeUp, isRepeat = true) }
         repeat(3) { vm.press(Key.VolumeDown) }
@@ -189,7 +198,7 @@ class RemoteViewModelTest {
     }
 
     @Test fun `ausschalten und wieder einschalten`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("verbunden") { vm.state.app == "Netflix" }
         vm.press(Key.Power)
         assertEquals(false, vm.state.isOn)
@@ -202,7 +211,7 @@ class RemoteViewModelTest {
     @Test fun `ausgeschalteter Fernseher bleibt bekannt und eine App weckt ihn`() {
         app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("mac", "02:00:00:00:00:01").commit()
         stopTv()
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         waitFor("aus") { !vm.state.isOn && !vm.state.isBusy }
         assertEquals(false, vm.state.isLost)
         vm.search()
@@ -218,10 +227,88 @@ class RemoteViewModelTest {
     }
 
     @Test fun `falsche Adresse wird am Feld gemeldet`() {
-        val vm = RemoteViewModel(app)
+        val vm = newModel()
         for (bad in listOf("", "8.8.8.8", "abc")) {
             vm.connectAddress(bad)
             assertTrue(bad, vm.state.addressError.isNotEmpty())
         }
+    }
+
+    private val apk = ByteArray(100_000) { (it % 251).toByte() }
+
+    private fun publish(version: String, sha256: String = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }) {
+        github["latest"] = releaseJson(version, apk.size, sha256).toByteArray()
+        github["download/v$version/Remote-TV-$version.apk"] = apk
+    }
+
+    private fun result(status: Int, confirm: Intent? = null) =
+        UpdateReceiver().onReceive(app, Intent().putExtra(PackageInstaller.EXTRA_STATUS, status).putExtra(Intent.EXTRA_INTENT, confirm))
+
+    private fun started(vm: RemoteViewModel): RemoteViewModel {
+        vm.endSplash()
+        waitFor("verbunden") { vm.state.app == "Netflix" }
+        CoroutineScope(Dispatchers.Main).launch { withTimeoutOrNull(100) { vm.watch() } }
+        waitFor("GitHub gefragt") { vm.state.release != null }
+        return vm
+    }
+
+    @Test fun `neue Version meldet sich beim Oeffnen, nach Spaeter erst wieder am naechsten Tag`() {
+        publish("99.1")
+        var vm = started(newModel())
+        waitFor("Blatt") { vm.state.sheet == Sheet.Update }
+        assertEquals(UpdateStep.Offer, vm.state.updateStep)
+        vm.open(null)
+        vm = started(newModel())
+        assertEquals(null, vm.state.sheet)
+        vm.open(Sheet.Device)
+        vm.lookForUpdate()
+        waitFor("von Hand gefunden") { vm.state.sheet == Sheet.Update }
+        app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("later", "99.1 2020-01-01").commit()
+        vm = started(newModel())
+        waitFor("Blatt am nächsten Tag") { vm.state.sheet == Sheet.Update }
+    }
+
+    @Test fun `ohne neue Version bleibt es still`() {
+        publish("1.0")
+        val vm = started(newModel())
+        assertEquals(null, vm.state.sheet)
+        vm.open(Sheet.Device)
+        vm.lookForUpdate()
+        waitFor("aktuell") { vm.state.updateNote == "Aktuell, eben geprüft" }
+        github.clear()
+        vm.lookForUpdate()
+        waitFor("kein GitHub") { vm.state.updateNote == "GitHub ist nicht erreichbar" }
+    }
+
+    @Test fun `Update laedt, laesst bestaetigen und meldet sich danach`() {
+        publish("99.1")
+        val vm = started(newModel())
+        vm.update()
+        // Der nachgestellte Installer nimmt die Datei an und meldet sofort ein leeres Ergebnis.
+        waitFor("übergeben") { vm.state.updateStep == UpdateStep.Failed }
+        assertEquals(100, vm.state.loaded)
+        assertEquals("99.1", app.getSharedPreferences("tv", Context.MODE_PRIVATE).getString("updating", ""))
+        result(PackageInstaller.STATUS_PENDING_USER_ACTION, Intent("bestaetigen"))
+        waitFor("Nachfrage") { vm.state.updateStep == UpdateStep.Confirm }
+        vm.confirmUpdate()
+        assertEquals("bestaetigen", shadowOf(app).nextStartedActivity.action)
+        result(PackageInstaller.STATUS_FAILURE_ABORTED)
+        waitFor("abgebrochen") { vm.state.updateStep == UpdateStep.Offer }
+        result(PackageInstaller.STATUS_FAILURE_CONFLICT)
+        waitFor("abgelehnt") { vm.state.updateStep == UpdateStep.Failed }
+        // So startet die neue Version nach dem Einspielen.
+        app.getSharedPreferences("tv", Context.MODE_PRIVATE).edit().putString("updating", vm.state.version).commit()
+        val next = started(newModel())
+        assertEquals(Sheet.Update to UpdateStep.Done, next.state.sheet to next.state.updateStep)
+        next.open(null)
+        assertEquals(null, started(newModel()).state.sheet.takeIf { it != Sheet.Update })
+    }
+
+    @Test fun `beschaedigte Datei wird nicht eingespielt`() {
+        publish("99.1", "0".repeat(64))
+        val vm = started(newModel())
+        vm.update()
+        waitFor("fehlgeschlagen") { vm.state.updateStep == UpdateStep.Failed }
+        assertEquals("", app.getSharedPreferences("tv", Context.MODE_PRIVATE).getString("updating", ""))
     }
 }

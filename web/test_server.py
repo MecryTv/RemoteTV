@@ -4,9 +4,13 @@ import http.client
 import io
 import json
 import pathlib
+import os
+import re
 import shutil
 import socket
 import ssl
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -272,6 +276,120 @@ class HelperTest(unittest.TestCase):
                 except Exception:
                     self.web.handle_error(None, ("192.168.0.5", 1))
             self.assertEqual(bool(out.getvalue()), is_printed, error)
+
+    def release(self, server_py=None, notes="**Neu**\n\n- Erstens **fett** und [Link](https://x.y)\n- Zweitens\n\n**Installieren:** so", tag="v99.1", cut=0):
+        """Stellt GitHub nach. Der neue Helfer ist der jetzige mit anderer Nummer."""
+        source = (server.HERE / "server.py").read_text("utf-8")
+        files = {"server.py": (server_py or source.replace(f'VERSION = "{server.VERSION}"', 'VERSION = "99.1"')).encode(), "index.html": b"neu", "neu.txt": b"dazu",
+                 "known.json": b"{}", "cert.pem": b"x", "test_server.py": b"x"}
+        answers = {f"/repos/{server.REPO}/releases/latest": json.dumps({"tag_name": tag, "body": notes}).encode(),
+                   f"/repos/{server.REPO}/contents/web?ref=v99.1": json.dumps([{"name": n, "type": "file", "size": len(b)} for n, b in files.items()] + [{"name": "../x.py", "type": "file", "size": 1}]).encode()}
+        answers.update({f"/{server.REPO}/v99.1/web/{n}": b[:len(b) - cut] for n, b in files.items()})
+        return answers
+
+    @contextlib.contextmanager
+    def updating(self, answers):
+        def github(host, path, limit=0):
+            if path not in answers:
+                raise OSError(path)
+            return answers[path]
+        server.newest_release.cache_clear()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "github", github), mock.patch.object(server, "HERE", pathlib.Path(d)), mock.patch.object(server, "restart") as restart:
+            for name in ("server.py", "index.html", "cert.pem"):
+                pathlib.Path(d, name).write_text("alt", "utf-8")
+            yield pathlib.Path(d), restart
+        server.newest_release.cache_clear()
+
+    def test_update(self):
+        with self.updating(self.release()) as (folder, restart):
+            status = json.loads(self.ask("/api/update")[1])
+            self.assertEqual(status, {"version": server.VERSION, "latest": "99.1", "isNew": True, "notes": ["Erstens fett und Link", "Zweitens"]})
+            self.assertEqual(self.ask("/api/update", {"version": "98"})[0], 400)
+            self.assertEqual(self.ask("/api/update", {"version": "99.1"}, {})[0], 403)
+            self.assertEqual({f.read_text("utf-8") for f in folder.iterdir()}, {"alt"})
+            self.assertEqual(self.ask("/api/update", {"version": "99.1"})[0], 200)
+            self.assertEqual({f.name for f in folder.iterdir()}, {"server.py", "index.html", "neu.txt", "cert.pem"})
+            self.assertEqual(((folder / "index.html").read_text(), (folder / "cert.pem").read_text()), ("neu", "alt"))
+            self.assertIn('VERSION = "99.1"', (folder / "server.py").read_text("utf-8"))
+            restart.assert_called_once()
+
+    def test_failed_update_keeps_old_files(self):
+        real = os.replace
+
+        def full(a, b):
+            if pathlib.Path(b).name == "neu.txt":
+                raise OSError("voll")
+            real(a, b)
+        for name, answers, replace in (("Syntax", self.release("kaputt("), real), ("andere Version", self.release("print('98')"), real),
+                                       ("abgeschnitten", self.release(cut=1), real), ("Speicher voll", self.release(), full)):
+            with self.subTest(name), self.updating(answers) as (folder, restart), mock.patch.object(server.os, "replace", replace):
+                self.assertEqual(self.ask("/api/update", {"version": "99.1"})[0], 504)
+                self.assertEqual({f.name: f.read_text("utf-8") for f in folder.iterdir()}, dict.fromkeys(("server.py", "index.html", "cert.pem"), "alt"))
+                restart.assert_not_called()
+
+    def test_no_update(self):
+        for answers in ({}, self.release(tag="v0.9"), self.release(tag="v" + server.VERSION), self.release(tag="v1.9/../x")):
+            with self.updating(answers) as (_, restart):
+                self.assertFalse(json.loads(self.ask("/api/update")[1])["isNew"])
+                self.assertEqual(self.ask("/api/update", {"version": "0.9"})[0], 400)
+                restart.assert_not_called()
+        self.assertGreater(server.number("1.10"), server.number("1.9"))
+
+    @unittest.skipIf(os.name == "nt", "Windows ersetzt keinen laufenden Prozess")
+    def test_real_update_with_restart(self):
+        """Ein echter Helfer aktualisiert sich über ein nachgestelltes GitHub und läuft im selben Prozess weiter."""
+        source = (server.HERE / "server.py").read_text("utf-8")
+        answers = {}
+
+        class Github(FakeTv):
+            def do_GET(self):
+                body = answers.get(self.path, b"")
+                self.send_response(200 if body else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        hub = ThreadingHTTPServer(("127.0.0.1", 0), Github)
+        threading.Thread(target=hub.serve_forever, daemon=True).start()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        local = re.sub(r"HTTPSConnection\(host", f'HTTPConnection("127.0.0.1:{hub.server_port}"', source)
+        self.assertNotEqual(local, source)
+        answers.update(self.release(local.replace(f'VERSION = "{server.VERSION}"', 'VERSION = "99.1"')))
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "server.py").write_text(local, "utf-8")
+            process = subprocess.Popen([sys.executable, "server.py", str(port)], cwd=d, stdout=subprocess.DEVNULL)
+
+            def ask(body=None):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+                try:
+                    c.request("POST" if body else "GET", "/api/update", body, {"X-Remote-TV": "1"})
+                    return json.loads(c.getresponse().read())
+                finally:
+                    c.close()
+
+            def wait_for(version):
+                end = time.monotonic() + 20
+                while time.monotonic() < end:
+                    with contextlib.suppress(OSError):
+                        if ask()["version"] == version:
+                            return
+                    time.sleep(0.1)
+                self.fail(f"Version {version} kommt nicht")
+            try:
+                wait_for(server.VERSION)
+                self.assertEqual(ask('{"version": "99.1"}'), {"ok": True})
+                wait_for("99.1")
+                self.assertIsNone(process.poll())
+            finally:
+                process.kill()
+                process.wait()
+                hub.shutdown()
+                hub.server_close()
+
+    def test_version_matches_android(self):
+        gradle = (server.HERE.parent / "android/app/build.gradle.kts").read_text("utf-8")
+        self.assertEqual(re.search(r'versionName = "(.+)"', gradle)[1], server.VERSION)
 
     def test_home_ip(self):
         self.assertTrue(all(map(self.is_home_ip, ("192.168.0.82", "10.1.1.1", "172.31.0.1"))))

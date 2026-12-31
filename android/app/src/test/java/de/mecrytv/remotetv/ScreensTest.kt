@@ -45,9 +45,12 @@ class ScreensTest {
         override fun launch(app: TvApp) { log += "launch ${app.id}" }
         override fun type(text: String) { log += "type $text" }
         override fun openWifi() { log += "wifi" }
+        override fun lookForUpdate() { log += "look" }
+        override fun update() { log += "update" }
+        override fun confirmUpdate() { log += "confirm" }
     }
     private val tv = Tv("192.168.0.82", "Sharp Roku TV", "50FJ2E", "50", "")
-    private val remote = UiState(splash = false, screen = Screen.Remote, tv = tv, app = "YouTube", play = "play", sent = "Verbunden")
+    private val remote = UiState(splash = false, screen = Screen.Remote, tv = tv, app = "YouTube", play = "play", sent = "Verbunden", version = "1.8")
     private var state by mutableStateOf(remote)
 
     private fun show(s: UiState) {
@@ -268,4 +271,30 @@ class ScreensTest {
         click("Senden")
         assertEquals(listOf("type Tatort"), log)
     }
+
+    private val release = Release("1.9", listOf("Updates kommen jetzt direkt in der App", "Am Handy und auf dem Raspi läuft dieselbe Version"), 1_342_259, "")
+
+    private fun updates(prefix: String) {
+        show(remote.copy(sheet = Sheet.Update, release = release))
+        shot("$prefix-info")
+        click("Jetzt aktualisieren")
+        click("Später")
+        for ((step, button) in mapOf(UpdateStep.Load to null, UpdateStep.Install to null, UpdateStep.Confirm to "Weiter", UpdateStep.Done to "Fertig", UpdateStep.Failed to "Nochmal versuchen")) {
+            state = state.copy(updateStep = step, loaded = 67)
+            rule.mainClock.advanceTimeBy(700)
+            shot("$prefix-$step")
+            if (button != null) click(button)
+        }
+        state = remote.copy(sheet = Sheet.Device, updateNote = "Aktuell, eben geprüft")
+        rule.mainClock.advanceTimeBy(1000)
+        shot("$prefix-geraet")
+        click("Nach Update suchen")
+        assertEquals(listOf("update", "open null", "confirm", "open null", "update", "look"), log)
+    }
+
+    @Test fun `Update hochkant`() = updates("update")
+
+    @Test @Config(qualifiers = "w844dp-h390dp-land-xhdpi") fun `Update waagerecht`() = updates("update-quer")
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-xhdpi") fun `Update auf kleinem Handy waagerecht`() = updates("update-klein")
 }

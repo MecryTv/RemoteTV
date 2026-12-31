@@ -105,7 +105,7 @@ private const val TIMEOUT_MS = 5000
 private val CONNECT_TRIES = listOf(300, 300, 400, 500, 500, 1000, 2000)
 
 /** Ein falscher Fernseher im WLAN soll die App weder mit riesigen noch mit endlos tröpfelnden Antworten lahmlegen. */
-private fun InputStream.readAtMost(limit: Int): ByteArray {
+internal fun InputStream.readAtMost(limit: Int): ByteArray {
     val end = System.nanoTime() + 10_000_000_000
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)

@@ -92,4 +92,12 @@ class RokuTest {
             server.stop(0)
         }
     }
+
+    @Test fun `vergleicht Versionen als Zahlen`() {
+        assertTrue(isNewer("1.10", "1.9"))
+        assertTrue(isNewer("2.0", "1.9.9"))
+        assertTrue(isNewer("1.9.1", "1.9"))
+        assertFalse(isNewer("1.9", "1.9"))
+        assertFalse(isNewer("1.8", "1.9"))
+    }
 }

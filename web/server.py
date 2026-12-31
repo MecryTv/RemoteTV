@@ -9,10 +9,14 @@ import functools
 import http.client
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
 import ssl
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -22,6 +26,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+# Muss zu versionName in android/app/build.gradle.kts und zum Release auf GitHub passen.
+VERSION = "1.9"
+REPO = "MecryTv/RemoteTV"
 HERE = Path(__file__).resolve().parent
 KNOWN = HERE / "known.json"
 # Erstellt zertifikat.py. Sind sie da, gibt es den Helfer zusätzlich über HTTPS.
@@ -47,6 +54,12 @@ COMMAND = re.compile(r"keypress/(?:[A-Za-z]+|Lit_(?:[A-Za-z0-9_.~*!'()-]|%[0-9A-
 HOME_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 MAC = re.compile(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}")
 MAX_KNOWN = 20
+RELEASE_TAG = re.compile(r"v(\d{1,4}(?:\.\d{1,4}){1,2})")
+# Was ein Update ersetzen darf. known.json, Zertifikat und Schlüssel gehören nicht dazu.
+UPDATE_FILE = re.compile(r"[\w-]+\.(?:py|html|js|webmanifest|ttf|png|txt)")
+# GitHub erlaubt ohne Anmeldung 60 Fragen in der Stunde.
+RELEASE_SECONDS = 1800
+update_lock = threading.Lock()
 
 
 def is_home_ip(text):
@@ -231,6 +244,105 @@ def wake(mac):
         s.sendto(b"\xff" * 6 + raw * 16, ("255.255.255.255", 9))
 
 
+def github(host, path, limit=5_000_000):
+    # Python prüft das Zertifikat seit 3.4.3 von selbst, die Warnung gilt älteren Versionen.
+    conn = http.client.HTTPSConnection(host, timeout=TIMEOUT)  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+    try:
+        conn.request("GET", path, headers={"User-Agent": "Remote-TV"})
+        with conn.getresponse() as r:
+            if r.status != 200:
+                raise OSError(f"GitHub antwortet mit {r.status}")
+            body = r.read(limit + 1)
+        if len(body) > limit:
+            raise OSError("Antwort ist zu groß")
+        return body
+    except http.client.HTTPException as e:
+        raise OSError("Antwort ist kein gültiges HTTP") from e
+    finally:
+        conn.close()
+
+
+def number(version):
+    return [int(n) for n in version.split(".")]
+
+
+@functools.lru_cache(maxsize=1)
+def newest_release(period):
+    """Version und Neuerungen des neuesten Release. period gibt an, wie lange die Antwort gilt."""
+    data = json.loads(github("api.github.com", f"/repos/{REPO}/releases/latest"))
+    m = RELEASE_TAG.fullmatch(data["tag_name"])
+    if not m:
+        raise ValueError("Version")
+    notes = re.findall(r"^[-*] +(.+)", data["body"] or "", re.M)
+    return {"version": m[1], "notes": [re.sub(r"\*\*|`|\[([^\]]*)\]\([^)]*\)", r"\1", n).strip()[:200] for n in notes[:4]]}
+
+
+def update_status(is_fresh=False):
+    if is_fresh:
+        newest_release.cache_clear()
+    try:
+        release = newest_release(time.monotonic() // RELEASE_SECONDS)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"version": VERSION, "latest": None, "isNew": False, "notes": []}
+    return {"version": VERSION, "latest": release["version"], "isNew": number(release["version"]) > number(VERSION), "notes": release["notes"]}
+
+
+def install_update(version):
+    """Tauscht die Dateien gegen die des Release. Geht etwas schief, bleibt der alte Stand."""
+    if not update_lock.acquire(blocking=False):
+        raise OSError("Ein Update läuft schon")
+    try:
+        status = update_status()
+        if not status["isNew"] or version != status["latest"]:
+            raise ValueError("Version")
+        listing = json.loads(github("api.github.com", f"/repos/{REPO}/contents/web?ref=v{version}"))
+        sizes = {f["name"]: f["size"] for f in listing if f["type"] == "file" and UPDATE_FILE.fullmatch(f["name"]) and f["name"] != "test_server.py"}
+        if not {"server.py", "index.html"} <= sizes.keys():
+            raise ValueError("Dateien")
+        # Im selben Ordner, denn nur auf demselben Laufwerk ersetzt os.replace eine Datei in einem Zug.
+        with tempfile.TemporaryDirectory(prefix="update-", dir=HERE) as folder:
+            new, old = Path(folder, "neu"), Path(folder, "alt")
+            new.mkdir()
+            old.mkdir()
+            for name, size in sizes.items():
+                body = github("raw.githubusercontent.com", f"/{REPO}/v{version}/web/{name}")
+                if len(body) != size:
+                    raise OSError(f"{name} ist unvollständig")
+                (new / name).write_bytes(body)
+            # Läuft der neue Helfer mit dem Python dieses Geräts überhaupt an?
+            check = subprocess.run([sys.executable, "-B", str(new / "server.py"), "--version"], capture_output=True, text=True, timeout=30)
+            if check.stdout.strip() != version:
+                raise OSError("Der neue Helfer startet nicht")
+            replace_files(sizes, new, old)
+    except subprocess.SubprocessError as e:
+        raise OSError("Der neue Helfer startet nicht") from e
+    finally:
+        update_lock.release()
+
+
+def replace_files(names, new, old):
+    done = []
+    try:
+        for name in names:
+            if (HERE / name).exists():
+                shutil.copy2(HERE / name, old / name)
+            os.replace(new / name, HERE / name)
+            done.append(name)
+    except OSError:
+        for name in done:
+            if (old / name).exists():
+                os.replace(old / name, HERE / name)
+            else:
+                (HERE / name).unlink()
+        raise
+
+
+def restart():
+    """Startet den Helfer im selben Prozess neu, so bemerkt ein Dienst wie systemd davon nichts."""
+    time.sleep(1)  # Erst geht die Antwort ans Handy raus.
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # Kopf und Inhalt in einem Paket und ohne Sammelpause, sonst wartet das Handy im WLAN auf die zweite Hälfte.
@@ -275,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, (HERE / name).read_bytes(), kind, "no-cache" if name in ("index.html", "manifest.webmanifest", "sw.js") else "max-age=604800")
         if url.path == "/zertifikat" and CA.exists():
             return self.reply(200, CA.read_bytes(), "application/x-x509-ca-cert")
+        if url.path == "/api/update":
+            return self.handle_api(lambda: self.reply(200, update_status("neu" in query)))
         if url.path == "/api/discover":
             return self.handle_api(lambda: self.reply(200, discover()))
         if url.path == "/api/tv":
@@ -304,6 +418,9 @@ class Handler(BaseHTTPRequestHandler):
                 tv_request(self.home_ip(data["ip"]), data["command"], b"")
             elif self.path == "/api/wake":
                 wake(data["mac"])
+            elif self.path == "/api/update":
+                install_update(data["version"])
+                threading.Thread(target=restart, daemon=True).start()
             else:
                 return self.reply(404)
             self.reply(200, {"ok": True})
@@ -333,6 +450,8 @@ def secure_server(address):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--version"]:
+        sys.exit(print(VERSION))
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
     server = Server(("0.0.0.0", port), Handler)
     names = sorted({a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET) if is_home_ip(a[4][0])})

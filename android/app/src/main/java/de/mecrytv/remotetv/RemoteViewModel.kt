@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
@@ -17,6 +18,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -28,7 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Screen { Search, Found, Empty, Blocked, Remote }
-enum class Sheet { Text, Inputs, Device, Address }
+enum class Sheet { Text, Inputs, Device, Address, Update }
 enum class Link { Idle, Connecting, Connected }
 
 data class UiState(
@@ -54,6 +56,12 @@ data class UiState(
     val addressError: String = "",
     /** Zuletzt an den Fernseher geschriebener Text. Er selbst verrät nicht, was im Suchfeld steht. */
     val typed: String = "",
+    /** Diese App. [release] ist das neueste auf GitHub, auch wenn es nicht neuer ist. */
+    val version: String = "",
+    val release: Release? = null,
+    val updateStep: UpdateStep = UpdateStep.Offer,
+    val loaded: Int = 0,
+    val updateNote: String = "",
     val icons: Map<String, ImageBitmap> = emptyMap(),
 )
 
@@ -72,9 +80,12 @@ interface Actions {
     fun launch(app: TvApp)
     fun type(text: String)
     fun openWifi()
+    fun lookForUpdate()
+    fun update()
+    fun confirmUpdate()
 }
 
-class RemoteViewModel(application: Application) : AndroidViewModel(application), Actions {
+class RemoteViewModel @JvmOverloads constructor(application: Application, private val updater: Updater = Updater()) : AndroidViewModel(application), Actions {
     var state by mutableStateOf(UiState())
         private set
 
@@ -93,7 +104,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
     private var playFixedUntil = 0L
     private var powerFixedUntil = 0L
 
+    private var lookedAt: Long? = null
+    private var isOffered = false
+    private var confirmation: Intent? = null
+
     init {
+        val version = application.packageManager.getPackageInfo(application.packageName, 0).versionName.orEmpty()
+        // Nach dem Einspielen startet die neue Version frisch und meldet, dass es geklappt hat.
+        val isUpdated = pref("updating") == version
+        if (isUpdated) prefs.edit().remove("updating").apply()
+        state = state.copy(version = version, updateStep = if (isUpdated) UpdateStep.Done else UpdateStep.Offer)
+        viewModelScope.launch { UpdateReceiver.results.collect(::onInstallResult) }
         viewModelScope.launch {
             for (command in commands) {
                 deliver(command)
@@ -131,9 +152,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    override fun endSplash() { state = state.copy(splash = false) }
+    override fun endSplash() { state = state.copy(splash = false); offerUpdate() }
 
-    override fun open(sheet: Sheet?) { state = state.copy(sheet = sheet, addressError = "") }
+    override fun open(sheet: Sheet?) {
+        if (sheet == null && state.sheet == Sheet.Update && state.updateStep == UpdateStep.Offer) prefs.edit().putString("later", today()).apply()
+        state = state.copy(sheet = sheet, addressError = "", updateNote = "")
+    }
 
     override fun search() = replaceJob {
         state = state.copy(screen = Screen.Search, sheet = null, link = Link.Idle, isLost = false, isBusy = false)
@@ -247,10 +271,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
         )
         if (state.typed.isNotEmpty() && prefs.getString("typedApp", null) != state.app) keepTyped("")
         if (wasLost) state = state.withSent(CONNECTED)
+        offerUpdate()
     }
 
     /** Fragt jede Sekunde und direkt nach jedem Befehl, was läuft, solange die App sichtbar ist. */
     suspend fun watch() {
+        lookedAt.let { if (it == null || SystemClock.elapsedRealtime() - it > 6 * 3_600_000) viewModelScope.launch { look() } }
         var misses = 0
         while (true) {
             if (withTimeoutOrNull(1000) { nudge.receive() } != null) delay(250)
@@ -344,6 +370,89 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application),
             getApplication<Application>().startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             // Manche Geräte bieten die Seite nicht an, der Hinweis auf dem Bildschirm reicht dann.
+        }
+    }
+
+    /* ---------- Update ---------- */
+
+    private fun today() = "${state.release?.version} ${LocalDate.now()}"
+
+    private suspend fun look(): Release? {
+        lookedAt = SystemClock.elapsedRealtime()
+        isOffered = false
+        val release = io { updater.newest() }
+        if (release != null) state = state.copy(release = release)
+        offerUpdate()
+        return release
+    }
+
+    /** Geht beim Öffnen einmal von selbst auf, nach „Später“ erst am nächsten Tag wieder. */
+    private fun offerUpdate() {
+        if (isOffered || state.splash || state.screen != Screen.Remote || state.sheet != null || state.isLost) return
+        if (state.updateStep == UpdateStep.Done) {
+            isOffered = true
+            state = state.copy(sheet = Sheet.Update)
+            return
+        }
+        val release = state.release ?: return
+        isOffered = true
+        if (state.updateStep == UpdateStep.Offer && isNewer(release.version, state.version) && pref("later") != today()) state = state.copy(sheet = Sheet.Update)
+    }
+
+    override fun lookForUpdate() {
+        state = state.copy(updateNote = "Suche …")
+        viewModelScope.launch {
+            val release = look()
+            if (state.sheet != Sheet.Device) return@launch
+            state = when {
+                release == null -> state.copy(updateNote = "GitHub ist nicht erreichbar")
+                !isNewer(release.version, state.version) -> state.copy(updateNote = "Aktuell, eben geprüft")
+                // Läuft gerade ein Update, zeigt das Panel dessen Stand.
+                else -> state.copy(sheet = Sheet.Update, updateNote = "", updateStep = if (state.updateStep == UpdateStep.Done) UpdateStep.Offer else state.updateStep)
+            }
+        }
+    }
+
+    override fun update() {
+        val release = state.release ?: return
+        if (state.updateStep.isBusy) return
+        state = state.copy(updateStep = UpdateStep.Load, loaded = 0)
+        viewModelScope.launch {
+            val isHandedOver = io {
+                updater.install(
+                    getApplication(), release,
+                    onPercent = { viewModelScope.launch { state = state.copy(loaded = it) } },
+                    onDownloaded = {
+                        prefs.edit().putString("updating", release.version).commit()
+                        viewModelScope.launch { state = state.copy(updateStep = UpdateStep.Install) }
+                    },
+                )
+            } != null
+            if (!isHandedOver) showUpdate(UpdateStep.Failed)
+        }
+    }
+
+    private fun showUpdate(step: UpdateStep) { state = state.copy(sheet = Sheet.Update, updateStep = step) }
+
+    @Suppress("DEPRECATION") // Die neue Fassung von getParcelableExtra gibt es erst ab Android 13.
+    private fun onInstallResult(result: Intent) {
+        when (result.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                confirmation = result.getParcelableExtra(Intent.EXTRA_INTENT)
+                showUpdate(UpdateStep.Confirm)
+            }
+            PackageInstaller.STATUS_SUCCESS -> Unit // Android beendet die App und tauscht sie aus.
+            // Im Fenster von Android auf „Abbrechen“ getippt.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> showUpdate(UpdateStep.Offer)
+            else -> showUpdate(UpdateStep.Failed)
+        }
+    }
+
+    override fun confirmUpdate() {
+        try {
+            getApplication<Application>().startActivity((confirmation ?: return).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            showUpdate(UpdateStep.Failed)
         }
     }
 
